@@ -211,6 +211,59 @@ input[type='checkbox'] {
   accent-color: var(--accent);
 }
 
+.autocomplete {
+  position: relative;
+}
+
+.autocomplete input {
+  width: 100%;
+}
+
+.autocomplete-results {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+}
+
+.autocomplete-results li {
+  padding: 0;
+  border: none;
+}
+
+.autocomplete-results button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  background: transparent;
+  font-weight: 400;
+  border-radius: var(--radius-sm);
+}
+
+.autocomplete-results button:hover {
+  background: var(--accent-bg);
+  border-color: transparent;
+}
+
+.autocomplete-status {
+  padding: var(--space-2) var(--space-3);
+  font-size: 13px;
+  color: var(--text);
+  font-style: italic;
+}
+
 input,
 select,
 textarea,

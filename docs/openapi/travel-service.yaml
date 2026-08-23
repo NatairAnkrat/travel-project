@@ -211,8 +211,39 @@ paths:
                         snippet: { type: string }
                         link: { type: string }
 
+  /cities:
+    get:
+      summary: >
+        Search cities by name (ILIKE substring match against cities.name,
+        capped at 10 results) — for resolving a destination_city_id to send
+        to POST /travels. Note this only picks the id: recommendation-service
+        and edit-service are still hardcoded to plan for Berlin regardless of
+        which city is selected here, so anything other than Berlin will
+        currently produce an itinerary that doesn't match the chosen
+        destination.
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/CityView' }
+
 components:
   schemas:
+    CityView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        countryName: { type: string }
+
     GroupInput:
       type: object
       required: [group_id, adults, children]

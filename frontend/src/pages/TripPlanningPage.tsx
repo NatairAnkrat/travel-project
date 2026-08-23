@@ -6,7 +6,8 @@ import * as searchApi from '../api/search'
 import { nightsBetween } from '../lib/dates'
 import { ApiError } from '../lib/apiClient'
 import { useToast } from '../toast/ToastContext'
-import type { FlightOffer, HotelOffer } from '../api/types'
+import { CityAutocomplete } from '../components/CityAutocomplete'
+import type { CityView, FlightOffer, HotelOffer } from '../api/types'
 
 type Step = 'basics' | 'subgroups' | 'flights' | 'hotels' | 'review'
 
@@ -24,14 +25,6 @@ function newSubgroup(groupId: number): Subgroup {
   return { groupId, adults: 1, children: 0, childrenAges: [], budgetMax: '', wheelchairAccessible: false, preferences: '' }
 }
 
-// Backend team confirmed only one destination is supported right now
-// (Berlin) — recommendation-service's prompt and edit-service's
-// DESTINATION_CITY constant are both hardcoded to it, so the destination
-// picker is hidden rather than asking the user to choose something that
-// only has one working value.
-const FIXED_DESTINATION_CITY_NAME = 'Berlin'
-const FIXED_DESTINATION_CITY_ID = '87b4ee11-3510-4c8c-9ca5-d862a6c284d5'
-
 export function TripPlanningPage() {
   const { groupId: travelGroupId } = useParams<{ groupId: string }>()
   const { userId } = useAuth()
@@ -43,6 +36,7 @@ export function TripPlanningPage() {
   // --- trip basics ---
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
+  const [destinationCity, setDestinationCity] = useState<CityView | null>(null)
   const [originCityName, setOriginCityName] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
@@ -103,11 +97,12 @@ export function TripPlanningPage() {
   }
 
   async function handleSearchFlights() {
+    if (!destinationCity) return
     setLoading(true)
     try {
       const res = await searchApi.searchFlights({
         origin_city: originCityName,
-        destination_city: FIXED_DESTINATION_CITY_NAME,
+        destination_city: destinationCity.name,
         base_departure_date: startDate,
         trip_length_nights: nightsBetween(startDate, endDate),
         date_range_days: dateRangeDays,
@@ -124,6 +119,7 @@ export function TripPlanningPage() {
   }
 
   async function handleSearchHotels() {
+    if (!destinationCity) return
     setLoading(true)
     try {
       const pairs = new Map<string, [string, string]>()
@@ -131,7 +127,7 @@ export function TripPlanningPage() {
         pairs.set(`${offer.outbound_date}|${offer.return_date}`, [offer.outbound_date, offer.return_date])
       }
       const res = await searchApi.searchHotels({
-        location: FIXED_DESTINATION_CITY_NAME,
+        location: destinationCity.name,
         stay_date_ranges: Array.from(pairs.values()),
         groups: baseGroupInputs(),
       })
@@ -145,7 +141,7 @@ export function TripPlanningPage() {
   }
 
   async function handleSubmit() {
-    if (!travelGroupId || !userId) return
+    if (!travelGroupId || !userId || !destinationCity) return
     setLoading(true)
     try {
       const res = await travelsApi.createTravel({
@@ -153,7 +149,7 @@ export function TripPlanningPage() {
         created_by: userId,
         title,
         description: description || null,
-        destination_city_id: FIXED_DESTINATION_CITY_ID,
+        destination_city_id: destinationCity.id,
         start_date: startDate,
         end_date: endDate,
         groups: subgroups.map((s) => ({
@@ -203,9 +199,17 @@ export function TripPlanningPage() {
             <input value={description} onChange={(e) => setDescription(e.target.value)} />
           </label>
 
-          <p className="info-note">
-            Destination: <strong>Berlin</strong> — the only supported destination right now.
-          </p>
+          <label>
+            Destination city
+            <CityAutocomplete value={destinationCity} onChange={setDestinationCity} placeholder="Search for a city…" />
+          </label>
+          {destinationCity && destinationCity.name !== 'Berlin' && (
+            <p className="info-note">
+              Heads up: itinerary generation (recommendation-service, edit-service) is still hardcoded to plan for
+              Berlin regardless of which city is selected here — picking {destinationCity.name} will likely produce
+              an itinerary that doesn't match this destination until that's fixed on the backend.
+            </p>
+          )}
           <label>
             Origin city (free text, for flight/hotel search — e.g. "Paris")
             <input value={originCityName} onChange={(e) => setOriginCityName(e.target.value)} required />
@@ -236,7 +240,12 @@ export function TripPlanningPage() {
             <textarea value={userPreferences} onChange={(e) => setUserPreferences(e.target.value)} />
           </label>
 
-          <button type="button" className="primary" disabled={!title || !originCityName || !startDate || !endDate} onClick={() => setStep('subgroups')}>
+          <button
+            type="button"
+            className="primary"
+            disabled={!title || !destinationCity || !originCityName || !startDate || !endDate}
+            onClick={() => setStep('subgroups')}
+          >
             Next: subgroups
           </button>
         </section>
@@ -398,7 +407,8 @@ export function TripPlanningPage() {
           <h2>Review</h2>
           <div className="card">
             <p>
-              <strong>{title}</strong> — {startDate} to {endDate} ({travelPace})
+              <strong>{title}</strong> — {destinationCity?.name}, {destinationCity?.countryName} — {startDate} to{' '}
+              {endDate} ({travelPace})
             </p>
             {subgroups.map((sg) => (
               <p key={sg.groupId}>

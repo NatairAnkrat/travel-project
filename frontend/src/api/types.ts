@@ -52,6 +52,12 @@ export interface GroupMemberView {
 
 // ---- travel-service ----
 
+export interface CityView {
+  id: string
+  name: string
+  countryName: string
+}
+
 export interface GroupInput {
   group_id: number
   adults: number

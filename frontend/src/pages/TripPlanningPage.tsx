@@ -30,8 +30,7 @@ function newSubgroup(groupId: number): Subgroup {
 // picker is hidden rather than asking the user to choose something that
 // only has one working value.
 const FIXED_DESTINATION_CITY_NAME = 'Berlin'
-// TODO: replace with real Berlin city_id once DB is back up
-const FIXED_DESTINATION_CITY_ID = '00000000-0000-0000-0000-000000000000'
+const FIXED_DESTINATION_CITY_ID = '87b4ee11-3510-4c8c-9ca5-d862a6c284d5'
 
 export function TripPlanningPage() {
   const { groupId: travelGroupId } = useParams<{ groupId: string }>()

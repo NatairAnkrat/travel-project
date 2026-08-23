@@ -5,6 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import App from './App.tsx'
 import { AuthProvider } from './auth/AuthContext'
+import { ToastProvider } from './toast/ToastContext'
+import { applyTheme, getStoredTheme } from './lib/theme'
+
+// Applied before the first render so a stored dark/light override doesn't
+// flash the wrong theme for a frame.
+applyTheme(getStoredTheme())
 
 const queryClient = new QueryClient()
 
@@ -13,7 +19,9 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <App />
+          <ToastProvider>
+            <App />
+          </ToastProvider>
         </AuthProvider>
       </QueryClientProvider>
     </BrowserRouter>

@@ -3,12 +3,15 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/AuthContext'
 import * as groupsApi from '../api/groups'
+import { useToast } from '../toast/ToastContext'
+import { SkeletonGroup } from '../components/Skeleton'
 
 export function GroupDetailPage() {
   const { groupId } = useParams<{ groupId: string }>()
   const { userId } = useAuth()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { showToast } = useToast()
 
   const membersQuery = useQuery({
     queryKey: ['group-members', groupId],
@@ -19,19 +22,18 @@ export function GroupDetailPage() {
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviting, setInviting] = useState(false)
   const [lastInviteToken, setLastInviteToken] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
 
   async function handleInvite(e: FormEvent) {
     e.preventDefault()
     if (!groupId || !userId) return
     setInviting(true)
-    setError(null)
     try {
       const { invitation_token } = await groupsApi.inviteMember(groupId, { email: inviteEmail, created_by: userId })
       setLastInviteToken(invitation_token)
+      showToast('Invitation sent', 'success')
       setInviteEmail('')
     } catch {
-      setError('Failed to invite — you may not be a member of this group')
+      showToast('Failed to invite — you may not be a member of this group')
     } finally {
       setInviting(false)
     }
@@ -43,7 +45,7 @@ export function GroupDetailPage() {
       await groupsApi.leaveGroup(groupId, userId)
       navigate('/groups')
     } catch {
-      setError('Failed to leave — group owners cannot leave (transfer ownership isn\'t supported by the backend)')
+      showToast("Failed to leave — group owners cannot leave (transfer ownership isn't supported by the backend)")
     }
   }
 
@@ -56,15 +58,18 @@ export function GroupDetailPage() {
         <code>{groupId}</code>
       </p>
 
-      {membersQuery.isLoading && <p>Loading…</p>}
+      {membersQuery.isLoading && <SkeletonGroup lines={3} />}
       {membersQuery.isError && <p className="error">Failed to load members</p>}
-      <ul className="list">
-        {membersQuery.data?.map((m) => (
-          <li key={m.userId}>
-            {m.login} — {m.roleCode} ({m.status})
-          </li>
-        ))}
-      </ul>
+      {membersQuery.data?.length === 0 && <p className="empty-state">No members yet.</p>}
+      {membersQuery.data && membersQuery.data.length > 0 && (
+        <ul className="list">
+          {membersQuery.data.map((m) => (
+            <li key={m.userId}>
+              {m.login} — {m.roleCode} ({m.status})
+            </li>
+          ))}
+        </ul>
+      )}
 
       <section className="card">
         <h2>Invite by email</h2>
@@ -84,11 +89,11 @@ export function GroupDetailPage() {
         )}
       </section>
 
-      {error && <p className="error">{error}</p>}
-
       <div className="actions">
         <Link to={`/groups/${groupId}/travels/new`}>
-          <button type="button">Plan a travel with this group</button>
+          <button type="button" className="primary">
+            Plan a travel with this group
+          </button>
         </Link>
         <button type="button" onClick={handleLeave}>
           Leave group

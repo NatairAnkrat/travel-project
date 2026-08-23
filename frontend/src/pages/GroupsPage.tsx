@@ -1,19 +1,19 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { NotWiredNotice } from '../components/NotWiredNotice'
 import * as groupsApi from '../api/groups'
 import { getKnownGroups, rememberGroup } from '../lib/knownGroups'
+import { useToast } from '../toast/ToastContext'
 
 export function GroupsPage() {
   const { userId } = useAuth()
-  const navigate = useNavigate()
+  const { showToast } = useToast()
   const [groups, setGroups] = useState(getKnownGroups())
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [creating, setCreating] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   const [inviteToken, setInviteToken] = useState('')
   const [joining, setJoining] = useState(false)
@@ -22,15 +22,15 @@ export function GroupsPage() {
     e.preventDefault()
     if (!userId) return
     setCreating(true)
-    setError(null)
     try {
       const { group_id } = await groupsApi.createGroup({ name, description: description || null, created_by: userId })
       rememberGroup({ id: group_id, name })
       setGroups(getKnownGroups())
+      showToast(`Group "${name}" created`, 'success')
       setName('')
       setDescription('')
     } catch {
-      setError('Failed to create group')
+      showToast('Failed to create group')
     } finally {
       setCreating(false)
     }
@@ -40,15 +40,15 @@ export function GroupsPage() {
     e.preventDefault()
     if (!userId) return
     setJoining(true)
-    setError(null)
     try {
       await groupsApi.acceptInvitation(inviteToken, userId)
+      showToast('Invitation accepted', 'success')
       setInviteToken('')
       // Accepting doesn't return the group id, so it can't be remembered
       // locally here — see the group members page for looking it up once
       // you know the id another way.
     } catch {
-      setError('Failed to accept invitation (expired, wrong token, or already used)')
+      showToast('Failed to accept invitation (expired, wrong token, or already used)')
     } finally {
       setJoining(false)
     }
@@ -64,14 +64,17 @@ export function GroupsPage() {
         via invitation (accepting one doesn't return the group id).
       </NotWiredNotice>
 
-      <ul className="list">
-        {groups.map((g) => (
-          <li key={g.id}>
-            <Link to={`/groups/${g.id}`}>{g.name}</Link> <code>{g.id}</code>
-          </li>
-        ))}
-        {groups.length === 0 && <li>No known groups yet — create one below.</li>}
-      </ul>
+      {groups.length === 0 ? (
+        <p className="empty-state">No known groups yet — create one below.</p>
+      ) : (
+        <ul className="list">
+          {groups.map((g) => (
+            <li key={g.id}>
+              <Link to={`/groups/${g.id}`}>{g.name}</Link> <code>{g.id}</code>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <section className="card">
         <h2>Create a group</h2>
@@ -102,12 +105,6 @@ export function GroupsPage() {
           </button>
         </form>
       </section>
-
-      {error && <p className="error">{error}</p>}
-
-      <button type="button" onClick={() => navigate('/profile/settings')}>
-        Profile / settings
-      </button>
     </div>
   )
 }

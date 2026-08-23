@@ -1,30 +1,39 @@
 import { useState } from 'react'
 import { NotWiredNotice } from '../components/NotWiredNotice'
+import { getStoredTheme, setTheme as applyThemeChoice, type Theme } from '../lib/theme'
 
 /**
- * UI-only. auth-service writes a user_settings row at registration but no
- * service exposes a GET/PATCH for it — there's nothing to fetch or save here
- * yet. Kept as a stub so the shape of the screen exists; wire it up once a
- * settings endpoint exists on the backend.
+ * Mostly UI-only. auth-service writes a user_settings row at registration
+ * but no service exposes a GET/PATCH for it — distance unit and
+ * notifications don't load or save anything. Theme is the one field that
+ * actually works: it's applied immediately and saved to this browser only
+ * (see src/lib/theme.ts), independent of the backend gap.
  */
 export function ProfileSettingsPage() {
-  const [theme, setTheme] = useState('light')
+  const [themeChoice, setThemeChoice] = useState<Theme>(getStoredTheme())
   const [distanceUnit, setDistanceUnit] = useState('km')
   const [emailNotifications, setEmailNotifications] = useState(true)
   const [pushNotifications, setPushNotifications] = useState(true)
+
+  function handleThemeChange(value: Theme) {
+    setThemeChoice(value)
+    applyThemeChoice(value)
+  }
 
   return (
     <div className="page">
       <h1>Profile settings</h1>
       <NotWiredNotice>
-        there is no GET/PATCH endpoint for <code>user_settings</code> anywhere in the backend. These controls
-        don't load or save anything — this screen exists purely to show the intended shape.
+        there is no GET/PATCH endpoint for <code>user_settings</code> anywhere in the backend, so distance unit and
+        notifications below don't load or save anything. Theme is the exception — it applies immediately and
+        persists in this browser (not the backend), since it doesn't need a server round-trip to work.
       </NotWiredNotice>
 
       <form className="form-card" onSubmit={(e) => e.preventDefault()}>
         <label>
           Theme
-          <select value={theme} onChange={(e) => setTheme(e.target.value)}>
+          <select value={themeChoice} onChange={(e) => handleThemeChange(e.target.value as Theme)}>
+            <option value="system">system</option>
             <option value="light">light</option>
             <option value="dark">dark</option>
           </select>
@@ -45,7 +54,7 @@ export function ProfileSettingsPage() {
           Push notifications
         </label>
         <button type="submit" disabled>
-          Save (disabled — not wired up)
+          Save (disabled — distance unit / notifications aren't wired up)
         </button>
       </form>
     </div>

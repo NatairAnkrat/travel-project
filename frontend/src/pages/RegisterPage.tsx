@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { NotWiredNotice } from '../components/NotWiredNotice'
 import { ApiError } from '../lib/apiClient'
+import { useToast } from '../toast/ToastContext'
 
 const emptyForm = {
   login: '',
@@ -19,8 +20,8 @@ const emptyForm = {
 export function RegisterPage() {
   const { register } = useAuth()
   const navigate = useNavigate()
+  const { showToast } = useToast()
   const [form, setForm] = useState(emptyForm)
-  const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
@@ -29,7 +30,6 @@ export function RegisterPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    setError(null)
     setSubmitting(true)
     try {
       await register({
@@ -43,9 +43,10 @@ export function RegisterPage() {
         currency_id: form.currencyId,
         timezone: form.timezone,
       })
+      showToast('Account created — log in to continue', 'success')
       navigate('/login')
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 409 ? 'Login or email already in use' : 'Registration failed')
+      showToast(err instanceof ApiError && err.status === 409 ? 'Login or email already in use' : 'Registration failed')
     } finally {
       setSubmitting(false)
     }
@@ -92,7 +93,6 @@ export function RegisterPage() {
         <input value={form.currencyId} onChange={(e) => set('currencyId', e.target.value)} required placeholder="00000000-0000-0000-0000-000000000000" />
       </label>
 
-      {error && <p className="error">{error}</p>}
       <button type="submit" disabled={submitting}>
         {submitting ? 'Registering…' : 'Register'}
       </button>

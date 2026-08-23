@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { RequireAuth } from './auth/RequireAuth'
 import { NavBar } from './components/NavBar'
+import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { GroupsPage } from './pages/GroupsPage'
@@ -10,10 +11,12 @@ import { TripPlanningPage } from './pages/TripPlanningPage'
 import { TravelStatusPage } from './pages/TravelStatusPage'
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 import { FaqPage } from './pages/FaqPage'
+import { NotFoundPage } from './pages/NotFoundPage'
 
 function Home() {
   const { isAuthenticated } = useAuth()
-  return <Navigate to={isAuthenticated ? '/groups' : '/login'} replace />
+  if (isAuthenticated) return <Navigate to="/groups" replace />
+  return <LandingPage />
 }
 
 function App() {
@@ -65,6 +68,7 @@ function App() {
             </RequireAuth>
           }
         />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </>
   )

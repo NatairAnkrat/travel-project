@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
-import { NotWiredNotice } from '../components/NotWiredNotice'
 import * as travelsApi from '../api/travels'
 import * as searchApi from '../api/search'
 import { nightsBetween } from '../lib/dates'
 import { ApiError } from '../lib/apiClient'
+import { useToast } from '../toast/ToastContext'
 import type { FlightOffer, HotelOffer } from '../api/types'
 
 type Step = 'basics' | 'subgroups' | 'flights' | 'hotels' | 'review'
@@ -24,19 +24,27 @@ function newSubgroup(groupId: number): Subgroup {
   return { groupId, adults: 1, children: 0, childrenAges: [], budgetMax: '', wheelchairAccessible: false, preferences: '' }
 }
 
+// Backend team confirmed only one destination is supported right now
+// (Berlin) — recommendation-service's prompt and edit-service's
+// DESTINATION_CITY constant are both hardcoded to it, so the destination
+// picker is hidden rather than asking the user to choose something that
+// only has one working value.
+const FIXED_DESTINATION_CITY_NAME = 'Berlin'
+// TODO: replace with real Berlin city_id once DB is back up
+const FIXED_DESTINATION_CITY_ID = '00000000-0000-0000-0000-000000000000'
+
 export function TripPlanningPage() {
   const { groupId: travelGroupId } = useParams<{ groupId: string }>()
   const { userId } = useAuth()
   const navigate = useNavigate()
+  const { showToast } = useToast()
 
   const [step, setStep] = useState<Step>('basics')
 
   // --- trip basics ---
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [destinationCityId, setDestinationCityId] = useState('')
   const [originCityName, setOriginCityName] = useState('')
-  const [destinationCityName, setDestinationCityName] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [dateRangeDays, setDateRangeDays] = useState(2)
@@ -55,7 +63,6 @@ export function TripPlanningPage() {
   const [selectedHotels, setSelectedHotels] = useState<Record<number, HotelOffer>>({})
 
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   function updateSubgroup(groupId: number, patch: Partial<Subgroup>) {
     setSubgroups((groups) => groups.map((g) => (g.groupId === groupId ? { ...g, ...patch } : g)))
@@ -65,9 +72,12 @@ export function TripPlanningPage() {
     setSubgroups((groups) =>
       groups.map((g) => {
         if (g.groupId !== groupId) return g
-        const ages = [...g.childrenAges]
-        ages.length = count
-        return { ...g, children: count, childrenAges: ages.map((a) => a ?? 0) }
+        // Array.from (not `ages.length = count`) so growing the array fills
+        // the new slots with real 0s instead of sparse holes — holes get
+        // silently skipped by .map(), both here and when rendering the age
+        // inputs below, so the inputs would never actually appear.
+        const ages = Array.from({ length: count }, (_, i) => g.childrenAges[i] ?? 0)
+        return { ...g, children: count, childrenAges: ages }
       }),
     )
   }
@@ -95,11 +105,10 @@ export function TripPlanningPage() {
 
   async function handleSearchFlights() {
     setLoading(true)
-    setError(null)
     try {
       const res = await searchApi.searchFlights({
         origin_city: originCityName,
-        destination_city: destinationCityName,
+        destination_city: FIXED_DESTINATION_CITY_NAME,
         base_departure_date: startDate,
         trip_length_nights: nightsBetween(startDate, endDate),
         date_range_days: dateRangeDays,
@@ -109,7 +118,7 @@ export function TripPlanningPage() {
       setFlightOffers(res.offers)
       setStep('flights')
     } catch {
-      setError('Flight search failed')
+      showToast('Flight search failed')
     } finally {
       setLoading(false)
     }
@@ -117,21 +126,20 @@ export function TripPlanningPage() {
 
   async function handleSearchHotels() {
     setLoading(true)
-    setError(null)
     try {
       const pairs = new Map<string, [string, string]>()
       for (const offer of Object.values(selectedFlights)) {
         pairs.set(`${offer.outbound_date}|${offer.return_date}`, [offer.outbound_date, offer.return_date])
       }
       const res = await searchApi.searchHotels({
-        location: destinationCityName || undefined,
+        location: FIXED_DESTINATION_CITY_NAME,
         stay_date_ranges: Array.from(pairs.values()),
         groups: baseGroupInputs(),
       })
       setHotelOffers(res.offers)
       setStep('hotels')
     } catch {
-      setError('Hotel search failed')
+      showToast('Hotel search failed')
     } finally {
       setLoading(false)
     }
@@ -140,14 +148,13 @@ export function TripPlanningPage() {
   async function handleSubmit() {
     if (!travelGroupId || !userId) return
     setLoading(true)
-    setError(null)
     try {
       const res = await travelsApi.createTravel({
         group_id: travelGroupId,
         created_by: userId,
         title,
         description: description || null,
-        destination_city_id: destinationCityId,
+        destination_city_id: FIXED_DESTINATION_CITY_ID,
         start_date: startDate,
         end_date: endDate,
         groups: subgroups.map((s) => ({
@@ -165,7 +172,7 @@ export function TripPlanningPage() {
       })
       navigate(`/travels/${res.travelId}/status/generation/${res.jobId}`)
     } catch (err) {
-      setError(err instanceof ApiError ? `Failed to create travel (${err.status})` : 'Failed to create travel')
+      showToast(err instanceof ApiError ? `Failed to create travel (${err.status})` : 'Failed to create travel')
     } finally {
       setLoading(false)
     }
@@ -184,7 +191,6 @@ export function TripPlanningPage() {
           </span>
         ))}
       </p>
-      {error && <p className="error">{error}</p>}
 
       {step === 'basics' && (
         <section className="form-card">
@@ -198,22 +204,12 @@ export function TripPlanningPage() {
             <input value={description} onChange={(e) => setDescription(e.target.value)} />
           </label>
 
-          <NotWiredNotice>
-            no <code>/cities</code> lookup endpoint exists yet, so the destination must be entered twice: as a raw{' '}
-            <code>cities.id</code> UUID (for <code>POST /travels</code>) and as a free-text city name (for
-            search-service, which only knows city names, not UUIDs).
-          </NotWiredNotice>
-          <label>
-            Destination city ID (uuid, for the travel record)
-            <input value={destinationCityId} onChange={(e) => setDestinationCityId(e.target.value)} required placeholder="00000000-0000-0000-0000-000000000000" />
-          </label>
+          <p className="info-note">
+            Destination: <strong>Berlin</strong> — the only supported destination right now.
+          </p>
           <label>
             Origin city (free text, for flight/hotel search — e.g. "Paris")
             <input value={originCityName} onChange={(e) => setOriginCityName(e.target.value)} required />
-          </label>
-          <label>
-            Destination city (free text, for flight/hotel search — e.g. "Berlin")
-            <input value={destinationCityName} onChange={(e) => setDestinationCityName(e.target.value)} required />
           </label>
 
           <label>
@@ -241,11 +237,7 @@ export function TripPlanningPage() {
             <textarea value={userPreferences} onChange={(e) => setUserPreferences(e.target.value)} />
           </label>
 
-          <button
-            type="button"
-            disabled={!title || !destinationCityId || !originCityName || !destinationCityName || !startDate || !endDate}
-            onClick={() => setStep('subgroups')}
-          >
+          <button type="button" className="primary" disabled={!title || !originCityName || !startDate || !endDate} onClick={() => setStep('subgroups')}>
             Next: subgroups
           </button>
         </section>
@@ -317,7 +309,7 @@ export function TripPlanningPage() {
             <button type="button" onClick={() => setStep('basics')}>
               Back
             </button>
-            <button type="button" disabled={loading} onClick={handleSearchFlights}>
+            <button type="button" className="primary" disabled={loading} onClick={handleSearchFlights}>
               {loading ? 'Searching flights…' : 'Search flights'}
             </button>
           </div>
@@ -356,7 +348,7 @@ export function TripPlanningPage() {
             <button type="button" onClick={() => setStep('subgroups')}>
               Back
             </button>
-            <button type="button" disabled={!allFlightsSelected || loading} onClick={handleSearchHotels}>
+            <button type="button" className="primary" disabled={!allFlightsSelected || loading} onClick={handleSearchHotels}>
               {loading ? 'Searching hotels…' : 'Search hotels'}
             </button>
           </div>
@@ -395,7 +387,7 @@ export function TripPlanningPage() {
             <button type="button" onClick={() => setStep('flights')}>
               Back
             </button>
-            <button type="button" disabled={!allHotelsSelected} onClick={() => setStep('review')}>
+            <button type="button" className="primary" disabled={!allHotelsSelected} onClick={() => setStep('review')}>
               Review
             </button>
           </div>
@@ -421,7 +413,7 @@ export function TripPlanningPage() {
             <button type="button" onClick={() => setStep('hotels')}>
               Back
             </button>
-            <button type="button" disabled={loading} onClick={handleSubmit}>
+            <button type="button" className="primary" disabled={loading} onClick={handleSubmit}>
               {loading ? 'Starting generation…' : 'Generate itinerary'}
             </button>
           </div>

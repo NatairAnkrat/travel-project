@@ -4,12 +4,15 @@ import { useQuery } from '@tanstack/react-query'
 import * as travelsApi from '../api/travels'
 import { useAuth } from '../auth/AuthContext'
 import { NotWiredNotice } from '../components/NotWiredNotice'
+import { Skeleton, SkeletonGroup } from '../components/Skeleton'
+import { useToast } from '../toast/ToastContext'
 import type { ItineraryOption } from '../api/types'
 
 export function TravelStatusPage() {
   const { travelId, kind, jobId } = useParams<{ travelId: string; kind: 'generation' | 'edit'; jobId: string }>()
   const { userId } = useAuth()
   const navigate = useNavigate()
+  const { showToast } = useToast()
 
   const statusQuery = useQuery({
     queryKey: ['travel-status', kind, jobId],
@@ -24,18 +27,16 @@ export function TravelStatusPage() {
 
   const [instruction, setInstruction] = useState('')
   const [editing, setEditing] = useState(false)
-  const [editError, setEditError] = useState<string | null>(null)
 
   async function handleEdit(e: FormEvent) {
     e.preventDefault()
     if (!travelId || !userId || !instruction.trim()) return
     setEditing(true)
-    setEditError(null)
     try {
       const res = await travelsApi.editTravel(travelId, { requested_by: userId, changes: { instruction } })
       navigate(`/travels/${travelId}/status/edit/${res.job_id}`)
     } catch {
-      setEditError('Failed to start the edit')
+      showToast('Failed to start the edit')
     } finally {
       setEditing(false)
     }
@@ -50,13 +51,26 @@ export function TravelStatusPage() {
         Travel <code>{travelId}</code>, job <code>{jobId}</code>
       </p>
 
-      {statusQuery.isLoading && <p>Loading…</p>}
+      {statusQuery.isLoading && (
+        <div className="card">
+          <Skeleton width="40%" height={20} />
+          <SkeletonGroup lines={4} />
+        </div>
+      )}
+      {statusQuery.isError && (
+        <p className="error">
+          Couldn't reach travel-service to check status. It may be down, or the job id may be wrong.
+        </p>
+      )}
       {statusQuery.data && (
         <>
           <p>
             Status: <strong>{statusQuery.data.status}</strong>
             {statusQuery.data.status === 'processing' && ' — polling every 4s'}
           </p>
+          {statusQuery.data.status === 'processing' && statusQuery.data.results.length === 0 && (
+            <p className="empty-state">Generation is running — this can take a few minutes.</p>
+          )}
           {statusQuery.data.status === 'failed' && (
             <p className="error">{statusQuery.data.results[0]?.summary ?? 'Generation failed'}</p>
           )}
@@ -77,7 +91,6 @@ export function TravelStatusPage() {
                     required
                   />
                 </label>
-                {editError && <p className="error">{editError}</p>}
                 <button type="submit" disabled={editing}>
                   {editing ? 'Starting edit…' : 'Submit edit'}
                 </button>

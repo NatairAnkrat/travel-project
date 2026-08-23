@@ -50,4 +50,25 @@ public class TravelRepository {
 
         return new UUID[]{travelId, versionId};
     }
+	
+    public record CityRow(UUID id, String name, String countryName) {}
+
+    public java.util.List<CityRow> searchCities(String query) {
+        return jdbc.query(
+                """
+                SELECT c.id, c.name, co.name AS country_name
+                FROM cities c
+                JOIN countries co ON co.id = c.country_id
+                WHERE c.name ILIKE ?
+                ORDER BY c.name
+                LIMIT 10
+                """,
+                (rs, i) -> new CityRow(
+                        UUID.fromString(rs.getString("id")),
+                        rs.getString("name"),
+                        rs.getString("country_name")
+                ),
+                "%" + query + "%"
+        );
+    }
 }

@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../auth/AuthContext'
-import { NotWiredNotice } from '../components/NotWiredNotice'
 import { ApiError } from '../lib/apiClient'
 import { useToast } from '../toast/ToastContext'
+import { SearchSelect } from '../components/SearchSelect'
+import * as referenceApi from '../api/reference'
+import type { ReferenceItem } from '../api/types'
 
 const emptyForm = {
   login: '',
@@ -12,8 +15,6 @@ const emptyForm = {
   phone: '',
   firstName: '',
   lastName: '',
-  languageId: '',
-  currencyId: '',
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 }
 
@@ -22,7 +23,14 @@ export function RegisterPage() {
   const navigate = useNavigate()
   const { showToast } = useToast()
   const [form, setForm] = useState(emptyForm)
+  const [language, setLanguage] = useState<ReferenceItem | null>(null)
+  const [currency, setCurrency] = useState<ReferenceItem | null>(null)
   const [submitting, setSubmitting] = useState(false)
+
+  const languagesQuery = useQuery({ queryKey: ['languages'], queryFn: referenceApi.listLanguages })
+  const currenciesQuery = useQuery({ queryKey: ['currencies'], queryFn: referenceApi.listCurrencies })
+  const referenceLoading = languagesQuery.isLoading || currenciesQuery.isLoading
+  const referenceFailed = languagesQuery.isError || currenciesQuery.isError
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }))
@@ -30,6 +38,7 @@ export function RegisterPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (!language || !currency) return
     setSubmitting(true)
     try {
       await register({
@@ -39,8 +48,8 @@ export function RegisterPage() {
         phone: form.phone || null,
         first_name: form.firstName,
         last_name: form.lastName,
-        language_id: form.languageId,
-        currency_id: form.currencyId,
+        language_id: language.id,
+        currency_id: currency.id,
         timezone: form.timezone,
       })
       showToast('Account created — log in to continue', 'success')
@@ -80,20 +89,35 @@ export function RegisterPage() {
         <input value={form.lastName} onChange={(e) => set('lastName', e.target.value)} required />
       </label>
 
-      <NotWiredNotice>
-        there's no <code>/languages</code> or <code>/currencies</code> lookup endpoint anywhere in the backend, so
-        these must be entered as raw UUIDs from the <code>languages</code>/<code>currencies</code> tables for now.
-      </NotWiredNotice>
+      {referenceFailed && (
+        <p className="error">Couldn't load languages/currencies — auth-service may be down. Reload to retry.</p>
+      )}
       <label>
-        Language ID (uuid)
-        <input value={form.languageId} onChange={(e) => set('languageId', e.target.value)} required placeholder="00000000-0000-0000-0000-000000000000" />
+        Language
+        <SearchSelect
+          items={languagesQuery.data ?? []}
+          value={language}
+          onChange={setLanguage}
+          getLabel={(l) => l.name}
+          getKey={(l) => l.id}
+          loading={referenceLoading}
+          placeholder="Search for a language…"
+        />
       </label>
       <label>
-        Currency ID (uuid)
-        <input value={form.currencyId} onChange={(e) => set('currencyId', e.target.value)} required placeholder="00000000-0000-0000-0000-000000000000" />
+        Currency
+        <SearchSelect
+          items={currenciesQuery.data ?? []}
+          value={currency}
+          onChange={setCurrency}
+          getLabel={(c) => `${c.name} (${c.code})`}
+          getKey={(c) => c.id}
+          loading={referenceLoading}
+          placeholder="Search for a currency…"
+        />
       </label>
 
-      <button type="submit" disabled={submitting}>
+      <button type="submit" disabled={submitting || !language || !currency}>
         {submitting ? 'Registering…' : 'Register'}
       </button>
     </form>

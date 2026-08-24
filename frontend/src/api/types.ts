@@ -10,11 +10,18 @@ export interface RegisterRequest {
   phone?: string | null
   first_name: string
   last_name: string
-  /** FK to languages — no lookup endpoint exists yet, see README "Known gaps". */
+  /** FK to languages — resolve via GET /languages (see api/reference.ts). */
   language_id: string
-  /** FK to currencies — no lookup endpoint exists yet, see README "Known gaps". */
+  /** FK to currencies — resolve via GET /currencies (see api/reference.ts). */
   currency_id: string
   timezone: string
+}
+
+/** Shared shape for GET /languages and GET /currencies — full list, no query param. */
+export interface ReferenceItem {
+  id: string
+  code: string
+  name: string
 }
 
 export interface LoginRequest {

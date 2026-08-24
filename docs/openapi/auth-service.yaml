@@ -3,16 +3,22 @@ info:
   title: auth-service
   version: '0.1'
   description: >
-    Registration, login, and session/refresh-token management. Publicly routed
-    (infra/k8s/auth-service/route.yaml). Access tokens are opaque here for the
-    frontend's purposes (JWT); they must be sent as a bearer token to
+    Registration, login, session/refresh-token management, and reference
+    data (languages/currencies). Publicly routed
+    (infra/k8s/auth-service/route.yaml). Access tokens are opaque here for
+    the frontend's purposes (JWT); they must be sent as a bearer token to
     group-service and travel-service, but note those services do not
     currently verify it (see docs/openapi/README.md).
+
+    Note the path split below: AuthController is mapped at /api/v1/auth/*,
+    but ReferenceController (added later) is mapped at bare /api/v1/* —
+    same service/base URL, different prefix. Not a typo; that's how it's
+    actually deployed.
 servers:
-  - url: /api/v1/auth
+  - url: /api/v1
 
 paths:
-  /register:
+  /auth/register:
     post:
       summary: Create a new account
       requestBody:
@@ -30,7 +36,7 @@ paths:
                 properties:
                   user_id: { type: string, format: uuid }
 
-  /login:
+  /auth/login:
     post:
       summary: Authenticate and start a session (creates a user_sessions row + a rotating refresh token)
       requestBody:
@@ -46,7 +52,7 @@ paths:
               schema: { $ref: '#/components/schemas/AuthResponse' }
         '401': { description: invalid login or password }
 
-  /refresh:
+  /auth/refresh:
     post:
       summary: >
         Exchange a refresh token for a new access + refresh token pair. The
@@ -69,7 +75,7 @@ paths:
               schema: { $ref: '#/components/schemas/AuthResponse' }
         '401': { description: refresh token missing, revoked, or expired }
 
-  /logout:
+  /auth/logout:
     post:
       summary: Revoke a refresh token
       requestBody:
@@ -87,6 +93,33 @@ paths:
             Logged out. Also returned (not an error) if the token was already
             invalid/revoked — logout is idempotent by design.
 
+  /languages:
+    get:
+      summary: >
+        List every language (no query/filter param — unlike /cities on
+        travel-service, this returns the full table, ORDER BY name). Meant
+        for resolving RegisterRequest.language_id client-side.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ReferenceItem' }
+
+  /currencies:
+    get:
+      summary: List every currency (same shape/semantics as /languages).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ReferenceItem' }
+
 components:
   schemas:
     RegisterRequest:
@@ -99,8 +132,8 @@ components:
         phone: { type: string, nullable: true }
         first_name: { type: string }
         last_name: { type: string }
-        language_id: { type: string, format: uuid, description: "FK to languages — frontend must resolve this from a reference-data lookup first" }
-        currency_id: { type: string, format: uuid, description: "FK to currencies" }
+        language_id: { type: string, format: uuid, description: "FK to languages — resolve via GET /languages" }
+        currency_id: { type: string, format: uuid, description: "FK to currencies — resolve via GET /currencies" }
         timezone: { type: string }
 
     LoginRequest:
@@ -118,3 +151,10 @@ components:
         accessToken: { type: string }
         refreshToken: { type: string }
         expiresInSeconds: { type: integer }
+
+    ReferenceItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, example: "en" }
+        name: { type: string, example: "English" }

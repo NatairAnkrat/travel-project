@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext'
 import * as groupsApi from '../api/groups'
 import { useToast } from '../toast/ToastContext'
 import { SkeletonGroup } from '../components/Skeleton'
+import { getKnownGroups } from '../lib/knownGroups'
 
 export function GroupDetailPage() {
   const { groupId } = useParams<{ groupId: string }>()
@@ -12,6 +13,7 @@ export function GroupDetailPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { showToast } = useToast()
+  const groupName = getKnownGroups().find((g) => g.id === groupId)?.name
 
   const membersQuery = useQuery({
     queryKey: ['group-members', groupId],
@@ -53,10 +55,7 @@ export function GroupDetailPage() {
 
   return (
     <div className="page">
-      <h1>Group members</h1>
-      <p>
-        <code>{groupId}</code>
-      </p>
+      <h1>{groupName ?? 'Group'} members</h1>
 
       {membersQuery.isLoading && <SkeletonGroup lines={3} />}
       {membersQuery.isError && <p className="error">Failed to load members</p>}

@@ -70,7 +70,7 @@ export function GroupsPage() {
         <ul className="list">
           {groups.map((g) => (
             <li key={g.id}>
-              <Link to={`/groups/${g.id}`}>{g.name}</Link> <code>{g.id}</code>
+              <Link to={`/groups/${g.id}`}>{g.name}</Link>
             </li>
           ))}
         </ul>

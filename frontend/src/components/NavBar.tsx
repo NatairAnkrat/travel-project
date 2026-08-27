@@ -28,7 +28,6 @@ export function NavBar() {
         {isAuthenticated ? (
           <>
             <Link to="/groups">Groups</Link>
-            <a href="/#faq" onClick={handleFaq}>FAQ</a>
             <Link to="/profile/settings">Profile</Link>
             <button type="button" onClick={() => logout()}>
               Log out

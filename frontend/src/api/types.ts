@@ -111,6 +111,7 @@ export interface ScheduleItem {
   cost_eur: number
   notes: string
   url: string | null
+  photo_url?: string | null
   applies_to_group_ids: number[]
 }
 
@@ -132,6 +133,7 @@ export interface ItineraryOption {
     longitude: number
     price_eur: number
     booking_url: string
+    photo_url?: string | null
   }>
   days: Array<{ day_number: number; date: string; items: ScheduleItem[] }>
   price_breakdown: Array<{

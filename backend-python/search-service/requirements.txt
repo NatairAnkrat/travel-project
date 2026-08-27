@@ -3,5 +3,8 @@ uvicorn[standard]==0.30.6
 pydantic==2.9.2
 python-dotenv==1.0.1
 requests==2.32.3
-google-search-results==2.4.2
+# Official SerpApi client (module `serpapi`, exposes serpapi.Client used by the
+# clients here). NOT `google-search-results`, which ships a `serpapi` module
+# that only has GoogleSearch and no Client — that mismatch is what broke search.
+serpapi==0.1.5
 airportsdata==20260803

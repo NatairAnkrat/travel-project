@@ -1,0 +1,133 @@
+# Local dev stack for travel-project (branch: feat/frontend-scaffold).
+# Brings up Postgres + the 3 Java services + the 3 Python AI services.
+# The frontend is run separately on the host with `npm run dev` (see notes below).
+#
+# Usage:
+#   docker compose up --build          # build + start everything
+#   docker compose up --build -d       # same, detached
+#   docker compose logs -f auth-service
+#   docker compose down                # stop
+#   docker compose down -v             # stop + wipe the DB volume (re-runs schema.sql)
+#
+# External API keys (only needed for actual itinerary generation, NOT for
+# auth/groups/browsing) are read from a `.env` file next to this compose file:
+#   ANTHROPIC_API_KEY=...
+#   SERPAPI_API_KEY=...
+#   GOOGLE_MAPS_API_KEY=...
+# Without them the stack still starts; only trip generation will error.
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: traveldb
+      POSTGRES_USER: appuser
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Ordered: schema first, then seed (Postgres runs these alphabetically on first init)
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appuser -d traveldb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---- Java services (each Spring Boot app listens on 8080 inside the container) ----
+  auth-service:
+    build: ./backend-java/auth-service
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: traveldb
+      DB_USER: appuser
+      DB_PASSWORD: secret
+      JWT_SECRET: local-dev-secret-change-me-0123456789abcdef0123456789abcdef
+      FRONTEND_ORIGIN: http://localhost:5173
+    ports:
+      - "8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  group-service:
+    build: ./backend-java/group-service
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: traveldb
+      DB_USER: appuser
+      DB_PASSWORD: secret
+      FRONTEND_ORIGIN: http://localhost:5173
+    ports:
+      - "8082:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  travel-service:
+    build: ./backend-java/travel-service
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: traveldb
+      DB_USER: appuser
+      DB_PASSWORD: secret
+      FRONTEND_ORIGIN: http://localhost:5173
+      # default URLs already point at the compose service names below, listed
+      # here explicitly for clarity
+      RECOMMENDATION_SERVICE_URL: http://recommendation-service:8000
+      SEARCH_SERVICE_URL: http://search-service:8000
+      EDIT_SERVICE_URL: http://edit-service:8000
+    ports:
+      - "8083:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ---- Python AI services (each FastAPI app listens on 8000 inside the container) ----
+  search-service:
+    build: ./backend-python/search-service
+    environment:
+      SERPAPI_API_KEY: ${SERPAPI_API_KEY:-}
+    ports:
+      - "8000:8000"
+
+  recommendation-service:
+    build: ./backend-python/recommendation-service
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: traveldb
+      DB_USER: appuser
+      DB_PASSWORD: secret
+      SEARCH_SERVICE_URL: http://search-service:8000
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+    ports:
+      - "8001:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  edit-service:
+    build: ./backend-python/edit-service
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: traveldb
+      DB_USER: appuser
+      DB_PASSWORD: secret
+      RECOMMENDATION_SERVICE_URL: http://recommendation-service:8000
+      SEARCH_SERVICE_URL: http://search-service:8000
+    ports:
+      - "8002:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

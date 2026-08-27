@@ -62,8 +62,9 @@ export function RegisterPage() {
   }
 
   return (
+    <div className="page auth-centered">
     <form onSubmit={handleSubmit} className="form-card">
-      <h1>Register</h1>
+      <h2 style={{ fontSize: 34, margin: '0 0 4px' }}>Create your account</h2>
       <label>
         Login
         <input value={form.login} onChange={(e) => set('login', e.target.value)} required />
@@ -117,9 +118,10 @@ export function RegisterPage() {
         />
       </label>
 
-      <button type="submit" disabled={submitting || !language || !currency}>
+      <button type="submit" className="btn btn-primary btn-block" style={{ paddingBlock: 12 }} disabled={submitting || !language || !currency}>
         {submitting ? 'Registering…' : 'Register'}
       </button>
     </form>
+    </div>
   )
 }

@@ -11,6 +11,7 @@ import { TripPlanningPage } from './pages/TripPlanningPage'
 import { TravelStatusPage } from './pages/TravelStatusPage'
 import { ProfileSettingsPage } from './pages/ProfileSettingsPage'
 import { FaqPage } from './pages/FaqPage'
+import { PreviewPage } from './pages/PreviewPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 
 function Home() {
@@ -28,6 +29,7 @@ function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/faq" element={<FaqPage />} />
+        <Route path="/preview" element={<PreviewPage />} />
         <Route
           path="/groups"
           element={

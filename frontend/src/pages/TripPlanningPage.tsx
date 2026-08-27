@@ -9,7 +9,7 @@ import { useToast } from '../toast/ToastContext'
 import { CityAutocomplete } from '../components/CityAutocomplete'
 import type { CityView, FlightOffer, HotelOffer } from '../api/types'
 
-type Step = 'basics' | 'subgroups' | 'flights' | 'hotels' | 'review'
+type Step = 'basics' | 'subgroups'
 
 interface Subgroup {
   groupId: number
@@ -23,6 +23,13 @@ interface Subgroup {
 
 function newSubgroup(groupId: number): Subgroup {
   return { groupId, adults: 1, children: 0, childrenAges: [], budgetMax: '', wheelchairAccessible: false, preferences: '' }
+}
+
+// Cheapest offer by a price accessor (offers without a price sort last; if none
+// have a price we still return the first so a subgroup isn't dropped).
+function cheapestBy<T>(offers: T[], price: (o: T) => number | null | undefined): T | undefined {
+  if (offers.length === 0) return undefined
+  return [...offers].sort((a, b) => (price(a) ?? Infinity) - (price(b) ?? Infinity))[0]
 }
 
 export function TripPlanningPage() {
@@ -49,12 +56,6 @@ export function TripPlanningPage() {
   const [subgroups, setSubgroups] = useState<Subgroup[]>([newSubgroup(1)])
   const [nextGroupId, setNextGroupId] = useState(2)
 
-  // --- flight/hotel search + selection ---
-  const [flightOffers, setFlightOffers] = useState<FlightOffer[]>([])
-  const [selectedFlights, setSelectedFlights] = useState<Record<number, FlightOffer>>({})
-  const [hotelOffers, setHotelOffers] = useState<HotelOffer[]>([])
-  const [selectedHotels, setSelectedHotels] = useState<Record<number, HotelOffer>>({})
-
   const [loading, setLoading] = useState(false)
 
   function updateSubgroup(groupId: number, patch: Partial<Subgroup>) {
@@ -65,10 +66,6 @@ export function TripPlanningPage() {
     setSubgroups((groups) =>
       groups.map((g) => {
         if (g.groupId !== groupId) return g
-        // Array.from (not `ages.length = count`) so growing the array fills
-        // the new slots with real 0s instead of sparse holes — holes get
-        // silently skipped by .map(), both here and when rendering the age
-        // inputs below, so the inputs would never actually appear.
         const ages = Array.from({ length: count }, (_, i) => g.childrenAges[i] ?? 0)
         return { ...g, children: count, childrenAges: ages }
       }),
@@ -96,11 +93,21 @@ export function TripPlanningPage() {
     }))
   }
 
-  async function handleSearchFlights() {
-    if (!destinationCity) return
+  // Search flights + hotels and let the planner build the trip — no manual
+  // per-subgroup picking. We auto-select the cheapest offer per subgroup and
+  // hand those to generation (recommendation-service). Real "let Claude compare
+  // and combine" optimization is a later backend step.
+  function labelFor(groupId: number) {
+    const idx = subgroups.findIndex((s) => s.groupId === groupId)
+    return `Subgroup ${idx + 1}`
+  }
+
+  async function handleGenerate() {
+    if (!travelGroupId || !userId || !destinationCity) return
     setLoading(true)
     try {
-      const res = await searchApi.searchFlights({
+      // 1) flights
+      const flightRes = await searchApi.searchFlights({
         origin_city: originCityName,
         destination_city: destinationCity.name,
         base_departure_date: startDate,
@@ -109,41 +116,39 @@ export function TripPlanningPage() {
         top_n_outbound: 1,
         groups: baseGroupInputs(),
       })
-      setFlightOffers(res.offers)
-      setStep('flights')
-    } catch {
-      showToast('Flight search failed')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  async function handleSearchHotels() {
-    if (!destinationCity) return
-    setLoading(true)
-    try {
-      const pairs = new Map<string, [string, string]>()
-      for (const offer of Object.values(selectedFlights)) {
-        pairs.set(`${offer.outbound_date}|${offer.return_date}`, [offer.outbound_date, offer.return_date])
+      // 2) auto-pick cheapest flight per subgroup
+      const pickedFlights: Record<number, FlightOffer> = {}
+      for (const sg of subgroups) {
+        const best = cheapestBy(flightRes.offers.filter((o) => o.group_id === sg.groupId), (o) => o.price)
+        if (!best) {
+          showToast(`No flights found for ${labelFor(sg.groupId)} — try different dates or origin`)
+          return
+        }
+        pickedFlights[sg.groupId] = best
       }
-      const res = await searchApi.searchHotels({
+
+      // 3) hotels — stay dates come from the chosen flights
+      const pairs = new Map<string, [string, string]>()
+      for (const o of Object.values(pickedFlights)) {
+        pairs.set(`${o.outbound_date}|${o.return_date}`, [o.outbound_date, o.return_date])
+      }
+      const hotelRes = await searchApi.searchHotels({
         location: destinationCity.name,
         stay_date_ranges: Array.from(pairs.values()),
         groups: baseGroupInputs(),
       })
-      setHotelOffers(res.offers)
-      setStep('hotels')
-    } catch {
-      showToast('Hotel search failed')
-    } finally {
-      setLoading(false)
-    }
-  }
+      // 4) auto-pick cheapest hotel per subgroup
+      const pickedHotels: Record<number, HotelOffer> = {}
+      for (const sg of subgroups) {
+        const best = cheapestBy(hotelRes.offers.filter((o) => o.group_id === sg.groupId), (o) => o.total_price)
+        if (!best) {
+          showToast(`No hotels found for ${labelFor(sg.groupId)} — try different dates`)
+          return
+        }
+        pickedHotels[sg.groupId] = best
+      }
 
-  async function handleSubmit() {
-    if (!travelGroupId || !userId || !destinationCity) return
-    setLoading(true)
-    try {
+      // 5) create the travel + kick off generation
       const res = await travelsApi.createTravel({
         group_id: travelGroupId,
         created_by: userId,
@@ -162,25 +167,22 @@ export function TripPlanningPage() {
         })),
         user_preferences: userPreferences,
         travel_pace: travelPace,
-        flight_offers: subgroups.map((s) => selectedFlights[s.groupId]).filter(Boolean),
-        hotel_offers: subgroups.map((s) => selectedHotels[s.groupId]).filter(Boolean),
+        flight_offers: subgroups.map((s) => pickedFlights[s.groupId]).filter(Boolean),
+        hotel_offers: subgroups.map((s) => pickedHotels[s.groupId]).filter(Boolean),
       })
       navigate(`/travels/${res.travelId}/status/generation/${res.jobId}`)
     } catch (err) {
-      showToast(err instanceof ApiError ? `Failed to create travel (${err.status})` : 'Failed to create travel')
+      showToast(err instanceof ApiError ? `Couldn't start generation (${err.status})` : 'Search or generation failed — try again')
     } finally {
       setLoading(false)
     }
   }
 
-  const allFlightsSelected = subgroups.every((s) => selectedFlights[s.groupId])
-  const allHotelsSelected = subgroups.every((s) => selectedHotels[s.groupId])
-
   return (
     <div className="page">
       <h1>Plan a new travel</h1>
       <p className="steps">
-        {(['basics', 'subgroups', 'flights', 'hotels', 'review'] as Step[]).map((s) => (
+        {(['basics', 'subgroups'] as Step[]).map((s) => (
           <span key={s} className={s === step ? 'step active' : 'step'}>
             {s}
           </span>
@@ -205,9 +207,9 @@ export function TripPlanningPage() {
           </label>
           {destinationCity && destinationCity.name !== 'Berlin' && (
             <p className="info-note">
-              Heads up: itinerary generation (recommendation-service, edit-service) is still hardcoded to plan for
-              Berlin regardless of which city is selected here — picking {destinationCity.name} will likely produce
-              an itinerary that doesn't match this destination until that's fixed on the backend.
+              Heads up: itinerary generation is still hardcoded to plan for Berlin regardless of which city is
+              selected here — picking {destinationCity.name} will likely produce an itinerary that doesn't match
+              this destination until that's fixed on the backend.
             </p>
           )}
           <label>
@@ -258,9 +260,9 @@ export function TripPlanningPage() {
             Each subgroup is one booking unit: everyone in it shares the same flight and the same hotel room(s) —
             a subgroup can book multiple rooms, but it's never split across two different flights or hotels.
           </p>
-          {subgroups.map((sg) => (
+          {subgroups.map((sg, idx) => (
             <div className="card" key={sg.groupId}>
-              <h3>Subgroup {sg.groupId}</h3>
+              <h3>Subgroup {idx + 1}</h3>
               <label>
                 Adults
                 <input type="number" min={1} value={sg.adults} onChange={(e) => updateSubgroup(sg.groupId, { adults: Number(e.target.value) })} />
@@ -313,117 +315,17 @@ export function TripPlanningPage() {
               + Add subgroup (members addable later)
             </button>
           </div>
+
+          <p className="info-note">
+            We'll search flights and hotels for each subgroup and let the planner build the trip around them — no
+            manual picking. (For now the cheapest option per subgroup is used; smarter comparison is coming.)
+          </p>
           <div className="actions">
             <button type="button" onClick={() => setStep('basics')}>
               Back
             </button>
-            <button type="button" className="primary" disabled={loading} onClick={handleSearchFlights}>
-              {loading ? 'Searching flights…' : 'Search flights'}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {step === 'flights' && (
-        <section>
-          <h2>Select a flight per subgroup</h2>
-          {subgroups.map((sg) => {
-            const offers = flightOffers.filter((o) => o.group_id === sg.groupId)
-            return (
-              <div className="card" key={sg.groupId}>
-                <h3>Subgroup {sg.groupId}</h3>
-                {offers.length === 0 && <p>No flight offers found for this subgroup.</p>}
-                <ul className="list">
-                  {offers.map((offer, i) => (
-                    <li key={i}>
-                      <label>
-                        <input
-                          type="radio"
-                          name={`flight-${sg.groupId}`}
-                          checked={selectedFlights[sg.groupId] === offer}
-                          onChange={() => setSelectedFlights((sel) => ({ ...sel, [sg.groupId]: offer }))}
-                        />
-                        {offer.outbound_date} → {offer.return_date} · {offer.price ?? '?'} {offer.currency} · {offer.status}
-                        {offer.note && ` — ${offer.note}`}
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )
-          })}
-          <div className="actions">
-            <button type="button" onClick={() => setStep('subgroups')}>
-              Back
-            </button>
-            <button type="button" className="primary" disabled={!allFlightsSelected || loading} onClick={handleSearchHotels}>
-              {loading ? 'Searching hotels…' : 'Search hotels'}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {step === 'hotels' && (
-        <section>
-          <h2>Select a hotel per subgroup</h2>
-          {subgroups.map((sg) => {
-            const offers = hotelOffers.filter((o) => o.group_id === sg.groupId)
-            return (
-              <div className="card" key={sg.groupId}>
-                <h3>Subgroup {sg.groupId}</h3>
-                {offers.length === 0 && <p>No hotel offers found for this subgroup.</p>}
-                <ul className="list">
-                  {offers.map((offer, i) => (
-                    <li key={i}>
-                      <label>
-                        <input
-                          type="radio"
-                          name={`hotel-${sg.groupId}`}
-                          checked={selectedHotels[sg.groupId] === offer}
-                          onChange={() => setSelectedHotels((sel) => ({ ...sel, [sg.groupId]: offer }))}
-                        />
-                        {offer.property_name} · {offer.total_price ?? '?'} {offer.currency} · {offer.status}
-                        {offer.note && ` — ${offer.note}`}
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )
-          })}
-          <div className="actions">
-            <button type="button" onClick={() => setStep('flights')}>
-              Back
-            </button>
-            <button type="button" className="primary" disabled={!allHotelsSelected} onClick={() => setStep('review')}>
-              Review
-            </button>
-          </div>
-        </section>
-      )}
-
-      {step === 'review' && (
-        <section>
-          <h2>Review</h2>
-          <div className="card">
-            <p>
-              <strong>{title}</strong> — {destinationCity?.name}, {destinationCity?.countryName} — {startDate} to{' '}
-              {endDate} ({travelPace})
-            </p>
-            {subgroups.map((sg) => (
-              <p key={sg.groupId}>
-                Subgroup {sg.groupId}: {sg.adults} adults, {sg.children} children — flight{' '}
-                {selectedFlights[sg.groupId]?.price ?? '?'} {selectedFlights[sg.groupId]?.currency}, hotel{' '}
-                {selectedHotels[sg.groupId]?.total_price ?? '?'} {selectedHotels[sg.groupId]?.currency}
-              </p>
-            ))}
-          </div>
-          <div className="actions">
-            <button type="button" onClick={() => setStep('hotels')}>
-              Back
-            </button>
-            <button type="button" className="primary" disabled={loading} onClick={handleSubmit}>
-              {loading ? 'Starting generation…' : 'Generate itinerary'}
+            <button type="button" className="primary" disabled={loading} onClick={handleGenerate}>
+              {loading ? 'Searching & generating…' : 'Generate itinerary'}
             </button>
           </div>
         </section>

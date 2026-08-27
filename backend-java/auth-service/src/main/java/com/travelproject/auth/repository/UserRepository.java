@@ -47,12 +47,14 @@ public class UserRepository {
         return userId;
     }
 
-    /** Возвращает [id, password_hash] или пусто, если логина нет. */
-    public Optional<Object[]> findForLogin(String login) {
+    /** Возвращает [id, password_hash] или пусто, если пользователя нет.
+     *  Идентификатор с формы «Login or email» матчится и по login, и по email —
+     *  так вход работает обоими способами, как обещает подпись поля. */
+    public Optional<Object[]> findForLogin(String loginOrEmail) {
         var rows = jdbc.query(
-                "SELECT id, password_hash FROM users WHERE login = ? AND is_active = true",
+                "SELECT id, password_hash FROM users WHERE (login = ? OR email = ?) AND is_active = true",
                 (rs, i) -> new Object[]{UUID.fromString(rs.getString("id")), rs.getString("password_hash")},
-                login
+                loginOrEmail, loginOrEmail
         );
         return rows.stream().findFirst();
     }

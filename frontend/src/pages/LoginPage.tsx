@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../lib/apiClient'
 import { useToast } from '../toast/ToastContext'
@@ -29,22 +29,29 @@ export function LoginPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="form-card">
-      <h1>Log in</h1>
-      <label>
-        Login or email
-        <input value={loginId} onChange={(e) => setLoginId(e.target.value)} required />
-      </label>
-      <label>
-        Password
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-      </label>
-      <button type="submit" disabled={submitting}>
-        {submitting ? 'Logging in…' : 'Log in'}
-      </button>
-      <p>
-        No account? <a href="/register">Register</a>
-      </p>
-    </form>
+    <div className="page auth-centered">
+      <form onSubmit={handleSubmit} className="form-card">
+        <div>
+          <h2 style={{ fontSize: 34, margin: '0 0 8px', lineHeight: 1.1 }}>Welcome back.</h2>
+          <p style={{ margin: 0, fontSize: 14, color: 'var(--color-neutral-400)' }}>
+            Log in and we'll pick up your trip where you left it.
+          </p>
+        </div>
+        <div className="field">
+          <label htmlFor="loginId">Login or email</label>
+          <input id="loginId" value={loginId} onChange={(e) => setLoginId(e.target.value)} required autoComplete="username" />
+        </div>
+        <div className="field">
+          <label htmlFor="password">Password</label>
+          <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
+        </div>
+        <button type="submit" className="btn btn-primary btn-block" style={{ paddingBlock: 14, fontSize: 16 }} disabled={submitting}>
+          {submitting ? 'Logging in…' : 'Log in'}
+        </button>
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--color-neutral-500)' }}>
+          New here? <Link to="/register">Create an account</Link>
+        </p>
+      </form>
+    </div>
   )
 }

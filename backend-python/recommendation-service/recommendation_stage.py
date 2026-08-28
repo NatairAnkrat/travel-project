@@ -404,11 +404,17 @@ def _match_hotel_offer(selection: HotelSelection, hotel_offers: list[dict]) -> d
 
 
 def _attach_photos(proposal: ItineraryProposal, found_places_by_option: dict[int, list[dict]], places_client) -> None:
-    """Best-effort: add a real Place Photo URL to each meal/activity item and each
-    hotel so the UI can show a picture. Meal/activity venues already carry photo
-    refs in the places found during generation; hotels get one extra Places lookup
-    by name/coords. Every failure is swallowed — a missing photo just falls back to
-    a placeholder in the UI and must never fail the plan."""
+    """Best-effort: record a durable Place Photo *reference* (not a resolved
+    URL) on each meal/activity item and each hotel, so the UI can show a
+    picture. Deliberately NOT resolved to an actual URL here — Google's Place
+    Photo media endpoint returns a short-lived URL (see
+    clients.places_client.fetch_photo_url), so resolving it at generation
+    time bakes in something that's expired by the time anyone actually looks
+    at the plan. It's resolved fresh at READ time instead — see
+    jobs.get_job_status. Meal/activity venues already carry photo refs in the
+    places found during generation; hotels get one extra Places lookup by
+    name/coords. Every failure is swallowed — a missing photo just falls back
+    to a placeholder in the UI and must never fail the plan."""
     for option in proposal.options:
         real_places = found_places_by_option.get(option.option_id, [])
         for day in option.days:
@@ -418,7 +424,7 @@ def _attach_photos(proposal: ItineraryProposal, found_places_by_option: dict[int
                 if item.latitude is None or item.longitude is None:
                     continue
                 place = _find_place_by_coords(item.latitude, item.longitude, real_places)
-                item.photo_url = _first_photo_url(place, places_client)
+                item.photo_ref = _first_photo_ref(place)
         for hotel in option.hotel_selections:
             place = None
             try:
@@ -428,7 +434,7 @@ def _attach_photos(proposal: ItineraryProposal, found_places_by_option: dict[int
                 place = results[0] if results else None
             except Exception:
                 place = None
-            hotel.photo_url = _first_photo_url(place, places_client)
+            hotel.photo_ref = _first_photo_ref(place)
 
 
 def _find_place_by_coords(latitude: float, longitude: float, places: list[dict]) -> dict | None:
@@ -442,16 +448,11 @@ def _find_place_by_coords(latitude: float, longitude: float, places: list[dict])
     return None
 
 
-def _first_photo_url(place: dict | None, places_client) -> str | None:
+def _first_photo_ref(place: dict | None) -> str | None:
     if not place:
         return None
     names = place.get("photos") or []
-    if not names:
-        return None
-    try:
-        return places_client.fetch_photo_url(names[0]) or None
-    except Exception:
-        return None
+    return names[0] if names else None
 
 
 def _validate_budgets(proposal: ItineraryProposal, groups: list[GroupInput]) -> None:

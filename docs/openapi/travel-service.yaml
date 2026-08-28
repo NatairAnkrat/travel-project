@@ -380,6 +380,10 @@ components:
               longitude: { type: number }
               price_eur: { type: number }
               booking_url: { type: string }
+              photo_url:
+                type: string
+                nullable: true
+                description: "resolved fresh on every read from a durable photo_ref — see recommendation-service jobs.get_job_status. Null if GOOGLE_MAPS_API_KEY isn't set or resolution failed; the caller should render a placeholder, not treat this as an error."
         days:
           type: array
           items:
@@ -421,6 +425,10 @@ components:
         cost_eur: { type: number }
         notes: { type: string }
         url: { type: string, nullable: true }
+        photo_url:
+          type: string
+          nullable: true
+          description: "meal/activity items only. Resolved fresh on every read from a durable photo_ref — see recommendation-service jobs.get_job_status. Null if GOOGLE_MAPS_API_KEY isn't set or resolution failed; the caller should render a placeholder, not treat this as an error."
         applies_to_group_ids: { type: array, items: { type: integer }, description: "empty = all groups" }
 
     GroupChange:

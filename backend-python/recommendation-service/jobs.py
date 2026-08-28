@@ -20,8 +20,10 @@ actually calls, so ai_jobs.model_id points at a real, meaningful ai_models row.
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
+from clients.places_client import GoogleMapsPlacesClient, GoogleMapsPlacesError
 from db import get_connection, get_or_create_ai_model, get_or_create_provider
 from itinerary_schemas import ItineraryProposal, TripPlanningRequest
 
@@ -128,9 +130,50 @@ def get_job_status(ai_job_id: str) -> dict | None:
         results = [{"version": v, "summary": s, "option": r} for v, s, r in cur.fetchall()]
         cur.close()
 
+        _resolve_photo_urls(results)
+
         return {
             "status": status,
             "started_at": started_at.isoformat() if started_at else None,
             "finished_at": finished_at.isoformat() if finished_at else None,
             "results": results,
         }
+
+
+def _resolve_photo_urls(results: list[dict]) -> None:
+    """Options store a durable photo_ref (see recommendation_stage._attach_photos)
+    rather than a resolved photo_url, because Google's Place Photo URL is
+    short-lived - baking one in at generation time means it's expired by the
+    time anyone actually looks at the plan. This resolves fresh URLs on every
+    read instead, in parallel since a full itinerary can have a dozen+ photos
+    and each resolution is its own HTTP call. Best-effort throughout: no API
+    key, no network, or an individual photo failing must never break the
+    status response - the UI already has a placeholder for a missing photo.
+    """
+    targets = []
+    for r in results:
+        option = r.get("option") or {}
+        for day in option.get("days", []):
+            for item in day.get("items", []):
+                if item.get("photo_ref"):
+                    targets.append(item)
+        for hotel in option.get("hotel_selections", []):
+            if hotel.get("photo_ref"):
+                targets.append(hotel)
+
+    if not targets:
+        return
+
+    try:
+        places_client = GoogleMapsPlacesClient()
+    except GoogleMapsPlacesError:
+        return  # no GOOGLE_MAPS_API_KEY configured - leave every photo_url null
+
+    def _resolve(target: dict) -> None:
+        try:
+            target["photo_url"] = places_client.fetch_photo_url(target["photo_ref"]) or None
+        except Exception:
+            target["photo_url"] = None
+
+    with ThreadPoolExecutor(max_workers=min(8, len(targets))) as executor:
+        list(executor.map(_resolve, targets))

@@ -163,19 +163,15 @@ export function LandingPage() {
 
             <div className="hg-col">
               <span className="hg-num">02</span>
-              <h3>Get three whole trips</h3>
+              <h3>Get two whole trips</h3>
               <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div className="hg-price" style={{ borderBottom: '1px solid var(--color-divider)', paddingBottom: 12 }}>
-                  <span style={{ fontFamily: 'var(--heading)', fontSize: 20 }}>€2 794</span>
-                  <span style={{ fontSize: 12.5, color: 'var(--color-accent-300)' }}>best fit</span>
-                </div>
-                <div className="hg-price" style={{ borderBottom: '1px solid var(--color-divider)', paddingBottom: 12 }}>
-                  <span style={{ fontFamily: 'var(--heading)', fontSize: 20, color: 'var(--color-neutral-300)' }}>€2 088</span>
-                  <span style={{ fontSize: 12.5, color: 'var(--color-neutral-500)' }}>cheapest</span>
+                  <span style={{ fontFamily: 'var(--heading)', fontSize: 20 }}>€2 088</span>
+                  <span style={{ fontSize: 12.5, color: 'var(--color-accent-300)' }}>budget</span>
                 </div>
                 <div className="hg-price">
-                  <span style={{ fontFamily: 'var(--heading)', fontSize: 20, color: 'var(--color-neutral-500)' }}>€2 4xx</span>
-                  <span style={{ fontSize: 12.5, color: 'var(--color-neutral-500)' }}>slow days</span>
+                  <span style={{ fontFamily: 'var(--heading)', fontSize: 20, color: 'var(--color-neutral-300)' }}>€2 794</span>
+                  <span style={{ fontSize: 12.5, color: 'var(--color-neutral-500)' }}>premium</span>
                 </div>
               </div>
             </div>

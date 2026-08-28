@@ -190,6 +190,7 @@ img { display: block; max-width: 100%; }
 .btn-primary:active { background: var(--color-accent-700); }
 .btn-secondary { border-color: var(--color-divider); color: var(--text-h); }
 .btn-secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--text-h) 7%, transparent); }
+.btn-secondary.is-on { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-bg); }
 .btn-ghost { color: var(--color-accent-300); padding-inline: var(--space-1); }
 .btn-ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .btn-icon { width: 36px; height: 36px; padding: 0; }
@@ -554,8 +555,6 @@ input[type='checkbox'] {
   display: flex; flex-direction: column; gap: 14px;
 }
 .edit-form { margin-top: 22px; background: var(--color-surface); border-radius: var(--radius-lg); padding: 18px 20px; }
-.votes-panel { margin-top: 22px; background: var(--color-surface); border-radius: var(--radius-lg); padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
-.vote-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 .plan-board { display: flex; gap: 16px; align-items: stretch; }
 @media (max-width: 900px) { .plan-board { flex-direction: column; } }

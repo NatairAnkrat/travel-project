@@ -176,7 +176,25 @@ export interface GenerationStatus {
   status: 'processing' | 'done' | 'failed'
   started_at: string | null
   finished_at: string | null
-  results: Array<{ version: number; summary: string | null; option: ItineraryOption }>
+  results: Array<{
+    version: number
+    summary: string | null
+    option: ItineraryOption
+    /** Vote against this via POST/GET /itineraries/{itineraryId}/votes. Null on a failed result. */
+    itinerary_id: string | null
+  }>
+}
+
+export interface VoteView {
+  user_id: string
+  vote: number
+  comment: string | null
+}
+
+export interface CastVoteRequest {
+  user_id: string
+  vote: number
+  comment?: string | null
 }
 
 export interface EditRequest {

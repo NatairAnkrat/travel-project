@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as travelsApi from '../api/travels'
+import * as votesApi from '../api/votes'
 import { useAuth } from '../auth/AuthContext'
 import { Skeleton, SkeletonGroup } from '../components/Skeleton'
 import { useToast } from '../toast/ToastContext'
@@ -101,6 +102,7 @@ export function TravelStatusPage() {
 
   const data = statusQuery.data
   const options = (data?.results ?? []).map((r) => r.option).filter((o): o is ItineraryOption => !!o?.days)
+  const itineraryIds = Object.fromEntries((data?.results ?? []).map((r) => [r.option.option_id, r.itinerary_id]))
   const stillWriting = data?.status === 'processing'
 
   return (
@@ -125,6 +127,7 @@ export function TravelStatusPage() {
       {options.length > 0 && (
         <ItineraryResult
           options={options}
+          itineraryIds={itineraryIds}
           stillWriting={stillWriting}
           storageKey={jobId}
           editForm={
@@ -161,17 +164,22 @@ export function TravelStatusPage() {
 
 /* ── compare + detail switch ────────────────────────────────────────── */
 interface Selection {
+  // "Final choice" stays a local/per-device flag — a real shared version would
+  // use the itineraries.selected column, not built yet. Voting itself (below)
+  // is the part that's now real, per docs/openapi/travel-service.yaml
+  // /itineraries/{itineraryId}/votes.
   final: number | null
-  votes: Record<number, number> // subgroup group_id -> chosen option_id
 }
 
 export function ItineraryResult({
   options,
+  itineraryIds = {},
   stillWriting = false,
   editForm = null,
   storageKey = 'preview',
 }: {
   options: ItineraryOption[]
+  itineraryIds?: Record<number, string | null>
   stillWriting?: boolean
   editForm?: ReactNode
   storageKey?: string
@@ -182,17 +190,15 @@ export function ItineraryResult({
       const raw = localStorage.getItem(`travel.sel.${storageKey}`)
       if (raw) return JSON.parse(raw) as Selection
     } catch { /* ignore */ }
-    return { final: null, votes: {} }
+    return { final: null }
   })
   function persist(next: Selection) {
     setSel(next)
     try { localStorage.setItem(`travel.sel.${storageKey}`, JSON.stringify(next)) } catch { /* ignore */ }
   }
-  const setVote = (groupId: number, optionId: number) => persist({ ...sel, votes: { ...sel.votes, [groupId]: optionId } })
   const makeFinal = (optionId: number) => persist({ ...sel, final: sel.final === optionId ? null : optionId })
 
   const subgroups = options[0]?.price_breakdown.map((p) => p.group_id) ?? []
-  const voteCount = (optionId: number) => subgroups.filter((g) => sel.votes[g] === optionId).length
 
   const open = options.find((o) => o.option_id === openId) ?? null
   if (open)
@@ -225,35 +231,14 @@ export function ItineraryResult({
           <CompareCard
             key={o.option_id}
             option={o}
+            itineraryId={itineraryIds[o.option_id] ?? null}
             isCheapest={optionTotal(o) === cheapest}
             isFinal={sel.final === o.option_id}
-            votes={voteCount(o.option_id)}
-            totalGroups={subgroups.length}
             onOpen={() => setOpenId(o.option_id)}
             onMakeFinal={() => makeFinal(o.option_id)}
           />
         ))}
       </div>
-
-      {subgroups.length > 0 && (
-        <div className="votes-panel">
-          <span className="lbl">Each group's pick</span>
-          <p className="info-note" style={{ padding: '2px 0 8px' }}>Saved on this device — a shared/per-member vote needs a backend endpoint (not built yet).</p>
-          {subgroups.map((g) => (
-            <div className="vote-row" key={g}>
-              <span style={{ fontFamily: 'var(--heading)', fontSize: 14 }}>Group {g}</span>
-              <div className="seg" style={{ marginLeft: 'auto' }}>
-                {options.map((o) => (
-                  <label className="seg-opt" key={o.option_id}>
-                    <input type="radio" name={`vote-${g}`} checked={sel.votes[g] === o.option_id} onChange={() => setVote(g, o.option_id)} />
-                    <span>Option {o.option_id}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
 
       {editForm}
     </>
@@ -262,18 +247,16 @@ export function ItineraryResult({
 
 function CompareCard({
   option,
+  itineraryId,
   isCheapest,
   isFinal,
-  votes,
-  totalGroups,
   onOpen,
   onMakeFinal,
 }: {
   option: ItineraryOption
+  itineraryId: string | null
   isCheapest: boolean
   isFinal: boolean
-  votes: number
-  totalGroups: number
   onOpen: () => void
   onMakeFinal: () => void
 }) {
@@ -281,6 +264,25 @@ function CompareCard({
   const total = optionTotal(option)
   const flight = option.flight_selections[0]
   const hotel = option.hotel_selections[0]
+  const { userId } = useAuth()
+  const queryClient = useQueryClient()
+  const { showToast } = useToast()
+
+  const votesQuery = useQuery({
+    queryKey: ['itinerary-votes', itineraryId],
+    queryFn: () => votesApi.listVotes(itineraryId!),
+    enabled: !!itineraryId,
+  })
+  const votes = votesQuery.data ?? []
+  const upCount = votes.filter((v) => v.vote > 0).length
+  const downCount = votes.filter((v) => v.vote < 0).length
+  const myVote = votes.find((v) => v.user_id === userId)?.vote ?? 0
+
+  const voteMutation = useMutation({
+    mutationFn: (vote: number) => votesApi.castVote(itineraryId!, { user_id: userId!, vote }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['itinerary-votes', itineraryId] }),
+    onError: () => showToast('Failed to cast vote'),
+  })
 
   return (
     <div className="oc" style={isFinal ? { boxShadow: '0 0 0 2px var(--color-accent-500)' } : isCheapest ? { boxShadow: '0 0 0 1px var(--color-accent-700)' } : undefined}>
@@ -291,12 +293,26 @@ function CompareCard({
           {isCheapest ? 'Cheapest' : tier ?? 'Option'}
         </span>
       </div>
-      {totalGroups > 0 && (
-        <div className="rowline" style={{ fontSize: 12.5, color: 'var(--color-neutral-400)' }}>
-          <span className="ico" style={{ width: 22, height: 22, background: votes ? 'var(--color-accent-800)' : 'var(--color-neutral-800)' }}>
-            <I s={12} c={votes ? 'var(--color-accent-200)' : 'var(--color-neutral-300)'} d={PATHS.check} />
-          </span>
-          <span>{votes} of {totalGroups} group{totalGroups > 1 ? 's' : ''} chose this</span>
+      {itineraryId && (
+        <div className="rowline" style={{ fontSize: 12.5, color: 'var(--color-neutral-400)', gap: 8 }}>
+          <button
+            type="button"
+            className={`btn btn-secondary${myVote > 0 ? ' is-on' : ''}`}
+            style={{ padding: '4px 10px', fontSize: 12.5 }}
+            disabled={voteMutation.isPending || !userId}
+            onClick={() => voteMutation.mutate(1)}
+          >
+            👍 {upCount}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-secondary${myVote < 0 ? ' is-on' : ''}`}
+            style={{ padding: '4px 10px', fontSize: 12.5 }}
+            disabled={voteMutation.isPending || !userId}
+            onClick={() => voteMutation.mutate(-1)}
+          >
+            👎 {downCount}
+          </button>
         </div>
       )}
       <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.35, color: 'var(--color-text)' }}>{text}</p>

@@ -83,8 +83,22 @@ def complete_job(handle: JobHandle, proposal: ItineraryProposal) -> None:
                 """
                 INSERT INTO ai_results (id, job_id, version, summary, raw_response, created_at)
                 VALUES (gen_random_uuid(), %s, %s, %s, %s, now())
+                RETURNING id
                 """,
                 (handle.ai_job_id, version, option.summary, json.dumps(option.model_dump(), ensure_ascii=False)),
+            )
+            ai_result_id = cur.fetchone()[0]
+
+            # A real itineraries row per option, purely so it has a stable id
+            # to vote against (see votes.py) — itinerary_days/itinerary_items
+            # aren't populated, nothing reads those tables yet and the full
+            # day-by-day detail already lives in ai_results.raw_response.
+            cur.execute(
+                """
+                INSERT INTO itineraries (id, travel_version_id, ai_result_id, title, description, selected, created_at)
+                VALUES (gen_random_uuid(), %s, %s, %s, %s, false, now())
+                """,
+                (handle.travel_version_id, ai_result_id, f"Option {version}", option.summary),
             )
 
         cur.execute(
@@ -124,10 +138,19 @@ def get_job_status(ai_job_id: str) -> dict | None:
         status, started_at, finished_at = row
 
         cur.execute(
-            "SELECT version, summary, raw_response FROM ai_results WHERE job_id = %s ORDER BY version",
+            """
+            SELECT ar.version, ar.summary, ar.raw_response, i.id AS itinerary_id
+            FROM ai_results ar
+            LEFT JOIN itineraries i ON i.ai_result_id = ar.id
+            WHERE ar.job_id = %s
+            ORDER BY ar.version
+            """,
             (ai_job_id,),
         )
-        results = [{"version": v, "summary": s, "option": r} for v, s, r in cur.fetchall()]
+        results = [
+            {"version": v, "summary": s, "option": r, "itinerary_id": str(iid) if iid else None}
+            for v, s, r, iid in cur.fetchall()
+        ]
         cur.close()
 
         _resolve_photo_urls(results)

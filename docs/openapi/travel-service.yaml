@@ -266,6 +266,49 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/CityView' }
 
+  /itineraries/{itineraryId}/votes:
+    parameters:
+      - name: itineraryId
+        in: path
+        required: true
+        schema: { type: string, format: uuid, description: "results[].itinerary_id from GET /travels/generation/{jobId}" }
+    post:
+      summary: >
+        Proxied verbatim to recommendation-service. Cast (or update) the
+        caller's own vote on one generated itinerary option. Per real user,
+        not per subgroup — a subgroup is a generation-time int, not an
+        authenticated identity, so a vote meant to be shared across the group
+        has to be attributed to whichever member actually cast it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, vote]
+              properties:
+                user_id: { type: string, format: uuid }
+                vote: { type: integer, description: "e.g. 1 = up, -1 = down; caller-defined scale" }
+                comment: { type: string, nullable: true }
+      responses:
+        '200': { description: Vote recorded }
+        '404': { description: itinerary not found }
+    get:
+      summary: Proxied verbatim to recommendation-service. List every vote cast on this itinerary option.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    user_id: { type: string, format: uuid }
+                    vote: { type: integer }
+                    comment: { type: string, nullable: true }
+
 components:
   schemas:
     CityView:
@@ -352,6 +395,11 @@ components:
               version: { type: integer, description: "corresponds to ItineraryOption.option_id" }
               summary: { type: string, nullable: true, description: "on failure, this is the error message instead" }
               option: { $ref: '#/components/schemas/ItineraryOption' }
+              itinerary_id:
+                type: string
+                format: uuid
+                nullable: true
+                description: "id to vote against via POST/GET /itineraries/{itineraryId}/votes. Null on a failed result (no itineraries row exists for those)."
 
     ItineraryOption:
       type: object

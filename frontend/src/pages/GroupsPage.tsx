@@ -1,15 +1,21 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/AuthContext'
-import { NotWiredNotice } from '../components/NotWiredNotice'
 import * as groupsApi from '../api/groups'
-import { getKnownGroups, rememberGroup } from '../lib/knownGroups'
+import { SkeletonGroup } from '../components/Skeleton'
 import { useToast } from '../toast/ToastContext'
 
 export function GroupsPage() {
   const { userId } = useAuth()
   const { showToast } = useToast()
-  const [groups, setGroups] = useState(getKnownGroups())
+  const queryClient = useQueryClient()
+
+  const groupsQuery = useQuery({
+    queryKey: ['groups', userId],
+    queryFn: () => groupsApi.listGroups(userId!),
+    enabled: !!userId,
+  })
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -23,9 +29,8 @@ export function GroupsPage() {
     if (!userId) return
     setCreating(true)
     try {
-      const { group_id } = await groupsApi.createGroup({ name, description: description || null, created_by: userId })
-      rememberGroup({ id: group_id, name })
-      setGroups(getKnownGroups())
+      await groupsApi.createGroup({ name, description: description || null, created_by: userId })
+      await queryClient.invalidateQueries({ queryKey: ['groups', userId] })
       showToast(`Group "${name}" created`, 'success')
       setName('')
       setDescription('')
@@ -42,11 +47,9 @@ export function GroupsPage() {
     setJoining(true)
     try {
       await groupsApi.acceptInvitation(inviteToken, userId)
+      await queryClient.invalidateQueries({ queryKey: ['groups', userId] })
       showToast('Invitation accepted', 'success')
       setInviteToken('')
-      // Accepting doesn't return the group id, so it can't be remembered
-      // locally here — see the group members page for looking it up once
-      // you know the id another way.
     } catch {
       showToast('Failed to accept invitation (expired, wrong token, or already used)')
     } finally {
@@ -58,19 +61,14 @@ export function GroupsPage() {
     <div className="page">
       <h1>Your groups</h1>
 
-      <NotWiredNotice>
-        group-service has no "list my groups" endpoint, so this list is only what your browser remembers locally
-        after you create or are shown a group — it won't reflect groups from another device, or groups you joined
-        via invitation (accepting one doesn't return the group id).
-      </NotWiredNotice>
-
-      {groups.length === 0 ? (
-        <p className="empty-state">No known groups yet — create one below.</p>
-      ) : (
+      {groupsQuery.isLoading && <SkeletonGroup lines={3} />}
+      {groupsQuery.isError && <p className="error">Failed to load your groups</p>}
+      {groupsQuery.data?.length === 0 && <p className="empty-state">No groups yet — create one below.</p>}
+      {groupsQuery.data && groupsQuery.data.length > 0 && (
         <ul className="list">
-          {groups.map((g) => (
+          {groupsQuery.data.map((g) => (
             <li key={g.id}>
-              <Link to={`/groups/${g.id}`}>{g.name}</Link>
+              <Link to={`/groups/${g.id}`}>{g.name}</Link> <span className="info-note" style={{ display: 'inline' }}>({g.roleCode})</span>
             </li>
           ))}
         </ul>

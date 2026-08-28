@@ -12,6 +12,22 @@ servers:
 
 paths:
   /:
+    get:
+      summary: List groups the caller is an active member of
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/GroupSummaryView' }
+
     post:
       summary: Create a group (creator is auto-added as owner)
       requestBody:
@@ -151,3 +167,12 @@ components:
         login: { type: string }
         roleCode: { type: string, example: owner }
         status: { type: string }
+
+    GroupSummaryView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        status: { type: string }
+        roleCode: { type: string, example: owner, description: "the caller's own role in this group" }

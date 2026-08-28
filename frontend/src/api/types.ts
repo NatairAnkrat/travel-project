@@ -57,6 +57,15 @@ export interface GroupMemberView {
   status: string
 }
 
+export interface GroupSummary {
+  id: string
+  name: string
+  description: string | null
+  status: string
+  /** The caller's own role in this group. */
+  roleCode: string
+}
+
 // ---- travel-service ----
 
 export interface CityView {

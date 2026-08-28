@@ -26,6 +26,14 @@ public class GroupController {
         this.auditLogRepository = auditLogRepository;
     }
 
+    @GetMapping
+    public ResponseEntity<java.util.List<GroupSummaryView>> listGroups(@RequestParam("user_id") UUID userId) {
+        var groups = groupRepository.listGroupsForUser(userId).stream()
+                .map(g -> new GroupSummaryView(g.id(), g.name(), g.description(), g.status(), g.roleCode()))
+                .toList();
+        return ResponseEntity.ok(groups);
+    }
+
     @PostMapping
     public ResponseEntity<Map<String, UUID>> createGroup(@RequestBody CreateGroupRequest req, HttpServletRequest http) {
         UUID groupId = groupRepository.createGroup(req.name(), req.description());

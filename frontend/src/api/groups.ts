@@ -1,5 +1,9 @@
 import { groupApi } from '../lib/apiClient'
-import type { CreateGroupRequest, GroupMemberView, InviteRequest } from './types'
+import type { CreateGroupRequest, GroupMemberView, GroupSummary, InviteRequest } from './types'
+
+export function listGroups(userId: string): Promise<GroupSummary[]> {
+  return groupApi(`/api/v1/groups?user_id=${encodeURIComponent(userId)}`)
+}
 
 export function createGroup(req: CreateGroupRequest): Promise<{ group_id: string }> {
   return groupApi('/api/v1/groups', { method: 'POST', body: req })

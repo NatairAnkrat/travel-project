@@ -1,8 +1,19 @@
 import { travelApi } from '../lib/apiClient'
-import type { CreateTravelRequest, CreateTravelResponse, EditCreatedResponse, EditRequest, GenerationStatus } from './types'
+import type {
+  CreateTravelRequest,
+  CreateTravelResponse,
+  EditCreatedResponse,
+  EditRequest,
+  GenerationStatus,
+  TravelSummary,
+} from './types'
 
 export function createTravel(req: CreateTravelRequest): Promise<CreateTravelResponse> {
   return travelApi('/api/v1/travels', { method: 'POST', body: req })
+}
+
+export function listTravels(groupId: string, userId: string): Promise<TravelSummary[]> {
+  return travelApi(`/api/v1/travels?group_id=${encodeURIComponent(groupId)}&user_id=${encodeURIComponent(userId)}`)
 }
 
 export function getGenerationStatus(jobId: string): Promise<GenerationStatus> {

@@ -40,6 +40,37 @@ paths:
                 type: object
                 properties: { error: { type: string } }
 
+    get:
+      summary: >
+        List travels planned within a group — added so a previously
+        generated plan can be revisited via its latest_job_id (poll/fetch
+        through the existing GET /travels/generation/{jobId}) instead of
+        regenerating from scratch and re-spending real AI tokens.
+      parameters:
+        - name: group_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: user_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid, description: "caller must be a member of the group" }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TravelSummaryView' }
+        '403':
+          description: caller is not a member of the given group
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { error: { type: string } }
+
   /travels/generation/{jobId}:
     parameters:
       - name: jobId
@@ -243,6 +274,23 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         countryName: { type: string }
+
+    TravelSummaryView:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        destinationCityId: { type: string, format: uuid }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        status: { type: string }
+        currentVersionId: { type: string, format: uuid }
+        latestJobId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "most recent ai_jobs.id for the current version — null if generation was never started for it"
 
     GroupInput:
       type: object

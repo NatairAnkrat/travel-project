@@ -3,6 +3,7 @@ package com.travelproject.travel.controller;
 import com.travelproject.travel.client.RecommendationServiceClient;
 import com.travelproject.travel.dto.CreateTravelRequest;
 import com.travelproject.travel.dto.CreateTravelResponse;
+import com.travelproject.travel.dto.TravelSummaryView;
 import com.travelproject.travel.repository.AuditLogRepository;
 import com.travelproject.travel.repository.TravelRepository;
 import jakarta.servlet.http.HttpServletRequest;
@@ -57,5 +58,19 @@ public class TravelController {
     @GetMapping("/generation/{jobId}")
     public ResponseEntity<Map<String, Object>> getGenerationStatus(@PathVariable String jobId) {
         return ResponseEntity.ok(recommendationClient.getStatus(jobId));
+    }
+
+    @GetMapping
+    public ResponseEntity<?> listTravels(@RequestParam("group_id") UUID groupId, @RequestParam("user_id") UUID userId) {
+        if (!travelRepository.isGroupMember(groupId, userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "not a member of this group"));
+        }
+
+        var travels = travelRepository.listTravelsForGroup(groupId).stream()
+                .map(r -> new TravelSummaryView(r.id(), r.title(), r.description(), r.destinationCityId(),
+                        r.startDate(), r.endDate(), r.status(), r.currentVersionId(), r.latestJobId()))
+                .toList();
+
+        return ResponseEntity.ok(travels);
     }
 }

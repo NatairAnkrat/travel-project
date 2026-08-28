@@ -4,7 +4,9 @@ import com.travelproject.travel.dto.CreateTravelRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import java.sql.Date;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Repository
@@ -51,6 +53,42 @@ public class TravelRepository {
         return new UUID[]{travelId, versionId};
     }
 	
+    public record TravelSummaryRow(
+            UUID id, String title, String description, UUID destinationCityId,
+            LocalDate startDate, LocalDate endDate, String status,
+            UUID currentVersionId, UUID latestJobId
+    ) {}
+
+    public List<TravelSummaryRow> listTravelsForGroup(UUID groupId) {
+        return jdbc.query(
+                """
+                SELECT t.id, t.title, t.description, t.destination_city_id, t.start_date, t.end_date, t.status,
+                       tv.id AS current_version_id,
+                       (SELECT j.id FROM ai_jobs j WHERE j.travel_version_id = tv.id
+                        ORDER BY j.started_at DESC LIMIT 1) AS latest_job_id
+                FROM travels t
+                JOIN travel_versions tv ON tv.travel_id = t.id AND tv.is_current = true
+                WHERE t.group_id = ?
+                ORDER BY t.created_at DESC
+                """,
+                (rs, i) -> {
+                    String latestJobId = rs.getString("latest_job_id");
+                    return new TravelSummaryRow(
+                            UUID.fromString(rs.getString("id")),
+                            rs.getString("title"),
+                            rs.getString("description"),
+                            UUID.fromString(rs.getString("destination_city_id")),
+                            rs.getDate("start_date").toLocalDate(),
+                            rs.getDate("end_date").toLocalDate(),
+                            rs.getString("status"),
+                            UUID.fromString(rs.getString("current_version_id")),
+                            latestJobId != null ? UUID.fromString(latestJobId) : null
+                    );
+                },
+                groupId
+        );
+    }
+
     public record CityRow(UUID id, String name, String countryName) {}
 
     public java.util.List<CityRow> searchCities(String query) {

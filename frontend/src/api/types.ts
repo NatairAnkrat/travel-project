@@ -95,6 +95,19 @@ export interface CreateTravelResponse {
   jobId: string
 }
 
+export interface TravelSummary {
+  id: string
+  title: string
+  description: string | null
+  destinationCityId: string
+  startDate: string
+  endDate: string
+  status: string
+  currentVersionId: string
+  /** Most recent ai_jobs.id for the current version — null if generation was never started for it. */
+  latestJobId: string | null
+}
+
 export type ScheduleItemType = 'transport' | 'meal' | 'activity' | 'check_in' | 'check_out' | 'flight'
 export type TransportMode = 'walking' | 'transit' | 'driving' | 'cycling'
 

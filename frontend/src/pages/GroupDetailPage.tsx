@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/AuthContext'
 import * as groupsApi from '../api/groups'
+import * as travelsApi from '../api/travels'
 import { useToast } from '../toast/ToastContext'
 import { SkeletonGroup } from '../components/Skeleton'
 import { getKnownGroups } from '../lib/knownGroups'
@@ -19,6 +20,12 @@ export function GroupDetailPage() {
     queryKey: ['group-members', groupId],
     queryFn: () => groupsApi.listMembers(groupId!),
     enabled: !!groupId,
+  })
+
+  const travelsQuery = useQuery({
+    queryKey: ['group-travels', groupId, userId],
+    queryFn: () => travelsApi.listTravels(groupId!, userId!),
+    enabled: !!groupId && !!userId,
   })
 
   const [inviteEmail, setInviteEmail] = useState('')
@@ -85,6 +92,29 @@ export function GroupDetailPage() {
           <p>
             Invitation token (share this with the invitee): <code>{lastInviteToken}</code>
           </p>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Past travels</h2>
+        {travelsQuery.isLoading && <SkeletonGroup lines={3} />}
+        {travelsQuery.isError && <p className="error">Failed to load travels</p>}
+        {travelsQuery.data?.length === 0 && <p className="empty-state">No travels planned yet.</p>}
+        {travelsQuery.data && travelsQuery.data.length > 0 && (
+          <ul className="list">
+            {travelsQuery.data.map((t) => (
+              <li key={t.id}>
+                <strong>{t.title}</strong> — {t.startDate} to {t.endDate} ({t.status}){' '}
+                {t.latestJobId ? (
+                  <Link to={`/travels/${t.id}/status/generation/${t.latestJobId}`}>View plan</Link>
+                ) : (
+                  <span className="info-note" style={{ display: 'inline' }}>
+                    generation was never started for this version
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

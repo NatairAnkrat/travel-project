@@ -1,8 +1,10 @@
 package com.travelproject.travel.repository;
 
 import com.travelproject.travel.dto.CreateTravelRequest;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -16,6 +18,63 @@ public class TravelRepository {
 
     public TravelRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /** Returns the group that owns this travel, or null if the travel doesn't exist. */
+    public UUID findGroupIdForTravel(UUID travelId) {
+        try {
+            return jdbc.queryForObject(
+                    "SELECT group_id FROM travels WHERE id = ?",
+                    (rs, i) -> UUID.fromString(rs.getString("group_id")),
+                    travelId
+            );
+        } catch (EmptyResultDataAccessException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Deletes a travel and everything hanging off it. The schema has no ON DELETE
+     * CASCADE, so we clear the whole descendant tree bottom-up within one
+     * transaction: every child of travel_versions (and their grandchildren) is
+     * scoped by the travel's version ids, then the versions and the travel row go.
+     */
+    @Transactional
+    public void deleteTravel(UUID travelId) {
+        String vers = "SELECT id FROM travel_versions WHERE travel_id = ?";
+
+        // itinerary tree + votes (itineraries is also referenced by ai_results, so it goes before ai_results)
+        jdbc.update("DELETE FROM itinerary_items WHERE day_id IN (SELECT id FROM itinerary_days WHERE itinerary_id IN (SELECT id FROM itineraries WHERE travel_version_id IN (" + vers + ")))", travelId);
+        jdbc.update("DELETE FROM itinerary_days WHERE itinerary_id IN (SELECT id FROM itineraries WHERE travel_version_id IN (" + vers + "))", travelId);
+        jdbc.update("DELETE FROM votes WHERE itinerary_id IN (SELECT id FROM itineraries WHERE travel_version_id IN (" + vers + "))", travelId);
+        jdbc.update("DELETE FROM itineraries WHERE travel_version_id IN (" + vers + ")", travelId);
+
+        // priced catalog entries (price rows reference their parent)
+        jdbc.update("DELETE FROM ticket_prices WHERE ticket_id IN (SELECT id FROM tickets WHERE travel_version_id IN (" + vers + "))", travelId);
+        jdbc.update("DELETE FROM tickets WHERE travel_version_id IN (" + vers + ")", travelId);
+        jdbc.update("DELETE FROM accommodation_prices WHERE accommodation_id IN (SELECT id FROM accommodations WHERE travel_version_id IN (" + vers + "))", travelId);
+        jdbc.update("DELETE FROM accommodations WHERE travel_version_id IN (" + vers + ")", travelId);
+        jdbc.update("DELETE FROM restaurant_prices WHERE restaurant_id IN (SELECT id FROM restaurants WHERE travel_version_id IN (" + vers + "))", travelId);
+        jdbc.update("DELETE FROM restaurants WHERE travel_version_id IN (" + vers + ")", travelId);
+        jdbc.update("DELETE FROM transport_prices WHERE transport_option_id IN (SELECT id FROM transport_options WHERE travel_version_id IN (" + vers + "))", travelId);
+        jdbc.update("DELETE FROM transport_options WHERE travel_version_id IN (" + vers + ")", travelId);
+        jdbc.update("DELETE FROM attractions WHERE travel_version_id IN (" + vers + ")", travelId);
+        jdbc.update("DELETE FROM weather_forecast WHERE travel_version_id IN (" + vers + ")", travelId);
+
+        // AI pipeline: results reference jobs; itineraries (already gone) referenced results
+        jdbc.update("DELETE FROM ai_results WHERE job_id IN (SELECT id FROM ai_jobs WHERE travel_version_id IN (" + vers + "))", travelId);
+        jdbc.update("DELETE FROM ai_jobs WHERE travel_version_id IN (" + vers + ")", travelId);
+        jdbc.update("DELETE FROM integration_log WHERE travel_version_id IN (" + vers + ") OR search_request_id IN (SELECT id FROM search_requests WHERE travel_version_id IN (" + vers + "))", travelId, travelId);
+        jdbc.update("DELETE FROM search_requests WHERE travel_version_id IN (" + vers + ")", travelId);
+
+        // remaining direct children of travel_versions
+        jdbc.update("DELETE FROM travel_events WHERE travel_version_id IN (" + vers + ")", travelId);
+        jdbc.update("DELETE FROM user_travel_preferences WHERE travel_version_id IN (" + vers + ")", travelId);
+        jdbc.update("DELETE FROM budget WHERE travel_version_id IN (" + vers + ")", travelId);
+        jdbc.update("DELETE FROM files WHERE travel_version_id IN (" + vers + ")", travelId);
+
+        jdbc.update("DELETE FROM travel_versions WHERE travel_id = ?", travelId);
+        jdbc.update("DELETE FROM travels WHERE id = ?", travelId);
     }
 
     public boolean isGroupMember(UUID groupId, UUID userId) {

@@ -1,8 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import * as travelsApi from '../api/travels'
-import * as votesApi from '../api/votes'
 import { useAuth } from '../auth/AuthContext'
 import { Skeleton, SkeletonGroup } from '../components/Skeleton'
 import { useToast } from '../toast/ToastContext'
@@ -102,7 +101,6 @@ export function TravelStatusPage() {
 
   const data = statusQuery.data
   const options = (data?.results ?? []).map((r) => r.option).filter((o): o is ItineraryOption => !!o?.days)
-  const itineraryIds = Object.fromEntries((data?.results ?? []).map((r) => [r.option.option_id, r.itinerary_id]))
   const stillWriting = data?.status === 'processing'
 
   return (
@@ -127,7 +125,6 @@ export function TravelStatusPage() {
       {options.length > 0 && (
         <ItineraryResult
           options={options}
-          itineraryIds={itineraryIds}
           stillWriting={stillWriting}
           storageKey={jobId}
           editForm={
@@ -165,21 +162,17 @@ export function TravelStatusPage() {
 /* ── compare + detail switch ────────────────────────────────────────── */
 interface Selection {
   // "Final choice" stays a local/per-device flag — a real shared version would
-  // use the itineraries.selected column, not built yet. Voting itself (below)
-  // is the part that's now real, per docs/openapi/travel-service.yaml
-  // /itineraries/{itineraryId}/votes.
+  // use the itineraries.selected column, not built yet.
   final: number | null
 }
 
 export function ItineraryResult({
   options,
-  itineraryIds = {},
   stillWriting = false,
   editForm = null,
   storageKey = 'preview',
 }: {
   options: ItineraryOption[]
-  itineraryIds?: Record<number, string | null>
   stillWriting?: boolean
   editForm?: ReactNode
   storageKey?: string
@@ -231,7 +224,6 @@ export function ItineraryResult({
           <CompareCard
             key={o.option_id}
             option={o}
-            itineraryId={itineraryIds[o.option_id] ?? null}
             isCheapest={optionTotal(o) === cheapest}
             isFinal={sel.final === o.option_id}
             onOpen={() => setOpenId(o.option_id)}
@@ -247,14 +239,12 @@ export function ItineraryResult({
 
 function CompareCard({
   option,
-  itineraryId,
   isCheapest,
   isFinal,
   onOpen,
   onMakeFinal,
 }: {
   option: ItineraryOption
-  itineraryId: string | null
   isCheapest: boolean
   isFinal: boolean
   onOpen: () => void
@@ -264,25 +254,6 @@ function CompareCard({
   const total = optionTotal(option)
   const flight = option.flight_selections[0]
   const hotel = option.hotel_selections[0]
-  const { userId } = useAuth()
-  const queryClient = useQueryClient()
-  const { showToast } = useToast()
-
-  const votesQuery = useQuery({
-    queryKey: ['itinerary-votes', itineraryId],
-    queryFn: () => votesApi.listVotes(itineraryId!),
-    enabled: !!itineraryId,
-  })
-  const votes = votesQuery.data ?? []
-  const upCount = votes.filter((v) => v.vote > 0).length
-  const downCount = votes.filter((v) => v.vote < 0).length
-  const myVote = votes.find((v) => v.user_id === userId)?.vote ?? 0
-
-  const voteMutation = useMutation({
-    mutationFn: (vote: number) => votesApi.castVote(itineraryId!, { user_id: userId!, vote }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['itinerary-votes', itineraryId] }),
-    onError: () => showToast('Failed to cast vote'),
-  })
 
   return (
     <div className="oc" style={isFinal ? { boxShadow: '0 0 0 2px var(--color-accent-500)' } : isCheapest ? { boxShadow: '0 0 0 1px var(--color-accent-700)' } : undefined}>
@@ -293,28 +264,6 @@ function CompareCard({
           {isCheapest ? 'Cheapest' : tier ?? 'Option'}
         </span>
       </div>
-      {itineraryId && (
-        <div className="rowline" style={{ fontSize: 12.5, color: 'var(--color-neutral-400)', gap: 8 }}>
-          <button
-            type="button"
-            className={`btn btn-secondary${myVote > 0 ? ' is-on' : ''}`}
-            style={{ padding: '4px 10px', fontSize: 12.5 }}
-            disabled={voteMutation.isPending || !userId}
-            onClick={() => voteMutation.mutate(1)}
-          >
-            👍 {upCount}
-          </button>
-          <button
-            type="button"
-            className={`btn btn-secondary${myVote < 0 ? ' is-on' : ''}`}
-            style={{ padding: '4px 10px', fontSize: 12.5 }}
-            disabled={voteMutation.isPending || !userId}
-            onClick={() => voteMutation.mutate(-1)}
-          >
-            👎 {downCount}
-          </button>
-        </div>
-      )}
       <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.35, color: 'var(--color-text)' }}>{text}</p>
 
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
@@ -450,12 +399,18 @@ function PlanItem({ item }: { item: ScheduleItem }) {
           {item.duration_minutes > 0 && <span className="tag tag-neutral">{item.duration_minutes} min</span>}
           {item.cost_eur > 0 && <span className="money">{eur(item.cost_eur)}</span>}
         </div>
-        {venueLike &&
-          (item.photo_url ? (
-            <img src={item.photo_url} alt={item.title} className="p-photo" />
-          ) : (
-            <div className="p-photo ph-fallback" aria-hidden />
-          ))}
+        {venueLike && item.photo_url && (
+          // No placeholder when there's no photo — just show the text. If the
+          // URL is set but the image fails to load (e.g. expired), hide it too.
+          <img
+            src={item.photo_url}
+            alt={item.title}
+            className="p-photo"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none'
+            }}
+          />
+        )}
         {item.description && <p className="p-desc">{item.description}</p>}
         {item.url && (
           <a href={item.url} target="_blank" rel="noreferrer" className="swap">Open in Maps</a>

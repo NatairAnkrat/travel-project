@@ -100,7 +100,10 @@ export async function apiRequest<T>(
   }
 
   if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  // Some endpoints answer 200 with an empty body (e.g. accept/decline/leave).
+  // Parsing "" as JSON throws, so only parse when there's actually a body.
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 export const authApi = <T>(path: string, opts?: RequestOptions) =>

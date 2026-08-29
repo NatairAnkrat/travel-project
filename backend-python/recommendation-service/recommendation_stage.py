@@ -421,9 +421,7 @@ def _attach_photos(proposal: ItineraryProposal, found_places_by_option: dict[int
             for item in day.items:
                 if item.type.value not in ("meal", "activity"):
                     continue
-                if item.latitude is None or item.longitude is None:
-                    continue
-                place = _find_place_by_coords(item.latitude, item.longitude, real_places)
+                place = _find_place_for_item(item, real_places)
                 item.photo_ref = _first_photo_ref(place)
         for hotel in option.hotel_selections:
             place = None
@@ -435,6 +433,35 @@ def _attach_photos(proposal: ItineraryProposal, found_places_by_option: dict[int
             except Exception:
                 place = None
             hotel.photo_ref = _first_photo_ref(place)
+
+
+def _find_place_for_item(item, places: list[dict]) -> dict | None:
+    """Match an itinerary item to one of the real places found during search.
+    Prefer coordinates when the model supplied them, but fall back to the venue
+    name — the model very often leaves latitude/longitude null even for real
+    venues, which previously meant no photo ever got attached."""
+    if item.latitude is not None and item.longitude is not None:
+        place = _find_place_by_coords(item.latitude, item.longitude, places)
+        if place:
+            return place
+    return _find_place_by_name(item.title, places)
+
+
+def _find_place_by_name(title: str | None, places: list[dict]) -> dict | None:
+    if not title:
+        return None
+    needle = title.strip().lower()
+    # The model tends to prefix a verb ("Lunch at X", "Visit Y: ..."); keep the
+    # venue part so it lines up with the place's displayName.
+    for sep in (" at ", ": ", " - "):
+        if sep in needle:
+            needle = needle.split(sep, 1)[1].strip()
+            break
+    for place in places:
+        name = (place.get("name") or "").strip().lower()
+        if name and (name in needle or needle in name):
+            return place
+    return None
 
 
 def _find_place_by_coords(latitude: float, longitude: float, places: list[dict]) -> dict | None:

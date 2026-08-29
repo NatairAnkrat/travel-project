@@ -3,8 +3,29 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/AuthContext'
 import * as groupsApi from '../api/groups'
+import { ApiError } from '../lib/apiClient'
 import { SkeletonGroup } from '../components/Skeleton'
 import { useToast } from '../toast/ToastContext'
+
+// Maps the backend's {error} code for a failed invite-accept to a message that
+// tells the user which of the several failure cases actually happened.
+function acceptInviteError(e: unknown): { text: string; kind: 'error' | 'success' } {
+  const code = e instanceof ApiError ? (e.body as { error?: string } | null)?.error : undefined
+  switch (code) {
+    case 'already_member':
+      return { text: "You're already a member of this group", kind: 'success' }
+    case 'already_used':
+      return { text: 'This invitation has already been used', kind: 'error' }
+    case 'expired':
+      return { text: 'This invitation has expired — ask for a new one', kind: 'error' }
+    case 'declined':
+      return { text: 'This invitation was declined', kind: 'error' }
+    case 'not_found':
+      return { text: 'Invitation not found — double-check the token', kind: 'error' }
+    default:
+      return { text: 'Failed to accept invitation', kind: 'error' }
+  }
+}
 
 export function GroupsPage() {
   const { userId } = useAuth()
@@ -50,8 +71,11 @@ export function GroupsPage() {
       await queryClient.invalidateQueries({ queryKey: ['groups', userId] })
       showToast('Invitation accepted', 'success')
       setInviteToken('')
-    } catch {
-      showToast('Failed to accept invitation (expired, wrong token, or already used)')
+    } catch (e) {
+      // "already_member" refreshes the list too — the group may now be visible.
+      await queryClient.invalidateQueries({ queryKey: ['groups', userId] })
+      const { text, kind } = acceptInviteError(e)
+      showToast(text, kind)
     } finally {
       setJoining(false)
     }
@@ -91,7 +115,7 @@ export function GroupsPage() {
         </form>
       </section>
 
-      <section className="card">
+      <section className="card" style={{ marginTop: 'var(--space-5)' }}>
         <h2>Accept an invitation</h2>
         <form onSubmit={handleAcceptInvite}>
           <label>

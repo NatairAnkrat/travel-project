@@ -16,6 +16,10 @@ export function listTravels(groupId: string, userId: string): Promise<TravelSumm
   return travelApi(`/api/v1/travels?group_id=${encodeURIComponent(groupId)}&user_id=${encodeURIComponent(userId)}`)
 }
 
+export function deleteTravel(travelId: string, userId: string): Promise<void> {
+  return travelApi(`/api/v1/travels/${travelId}?user_id=${encodeURIComponent(userId)}`, { method: 'DELETE' })
+}
+
 export function getGenerationStatus(jobId: string): Promise<GenerationStatus> {
   return travelApi(`/api/v1/travels/generation/${jobId}`)
 }

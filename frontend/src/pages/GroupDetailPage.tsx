@@ -36,6 +36,22 @@ export function GroupDetailPage() {
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviting, setInviting] = useState(false)
   const [lastInviteToken, setLastInviteToken] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  async function handleDeleteTravel(travelId: string, title: string) {
+    if (!userId) return
+    if (!window.confirm(`Delete "${title}"? This permanently removes the travel and its generated plans.`)) return
+    setDeletingId(travelId)
+    try {
+      await travelsApi.deleteTravel(travelId, userId)
+      await queryClient.invalidateQueries({ queryKey: ['group-travels', groupId, userId] })
+      showToast('Travel deleted', 'success')
+    } catch {
+      showToast('Failed to delete travel')
+    } finally {
+      setDeletingId(null)
+    }
+  }
 
   async function handleInvite(e: FormEvent) {
     e.preventDefault()
@@ -67,7 +83,21 @@ export function GroupDetailPage() {
 
   return (
     <div className="page">
-      <h1>{groupName ?? 'Group'} members</h1>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 'var(--space-3)',
+          flexWrap: 'wrap',
+          marginBottom: 'var(--space-4)',
+        }}
+      >
+        <h1 style={{ margin: 0 }}>{groupName ?? 'Group'} members</h1>
+        <button type="button" onClick={() => navigate('/groups')}>
+          ← Back to groups
+        </button>
+      </div>
 
       {membersQuery.isLoading && <SkeletonGroup lines={3} />}
       {membersQuery.isError && <p className="error">Failed to load members</p>}
@@ -100,7 +130,7 @@ export function GroupDetailPage() {
         )}
       </section>
 
-      <section className="card">
+      <section className="card" style={{ marginTop: 'var(--space-5)' }}>
         <h2>Past travels</h2>
         {travelsQuery.isLoading && <SkeletonGroup lines={3} />}
         {travelsQuery.isError && <p className="error">Failed to load travels</p>}
@@ -108,15 +138,25 @@ export function GroupDetailPage() {
         {travelsQuery.data && travelsQuery.data.length > 0 && (
           <ul className="list">
             {travelsQuery.data.map((t) => (
-              <li key={t.id}>
-                <strong>{t.title}</strong> — {t.startDate} to {t.endDate} ({t.status}){' '}
-                {t.latestJobId ? (
-                  <Link to={`/travels/${t.id}/status/generation/${t.latestJobId}`}>View plan</Link>
-                ) : (
-                  <span className="info-note" style={{ display: 'inline' }}>
-                    generation was never started for this version
-                  </span>
-                )}
+              <li key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                <span>
+                  <strong>{t.title}</strong> — {t.startDate} to {t.endDate} ({t.status}){' '}
+                  {t.latestJobId ? (
+                    <Link to={`/travels/${t.id}/status/generation/${t.latestJobId}`}>View plan</Link>
+                  ) : (
+                    <span className="info-note" style={{ display: 'inline' }}>
+                      generation was never started for this version
+                    </span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  style={{ marginLeft: 'auto' }}
+                  onClick={() => handleDeleteTravel(t.id, t.title)}
+                  disabled={deletingId === t.id}
+                >
+                  {deletingId === t.id ? 'Deleting…' : 'Delete'}
+                </button>
               </li>
             ))}
           </ul>

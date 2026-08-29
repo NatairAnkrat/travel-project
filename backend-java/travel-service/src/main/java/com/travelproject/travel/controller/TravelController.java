@@ -55,6 +55,23 @@ public class TravelController {
                 .body(new CreateTravelResponse(travelId, versionId, jobId));
     }
 
+    @DeleteMapping("/{travelId}")
+    public ResponseEntity<?> deleteTravel(@PathVariable UUID travelId, @RequestParam("user_id") UUID userId,
+                                          HttpServletRequest http) {
+        UUID groupId = travelRepository.findGroupIdForTravel(travelId);
+        if (groupId == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "travel not found"));
+        }
+        if (!travelRepository.isGroupMember(groupId, userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "not a member of this group"));
+        }
+
+        travelRepository.deleteTravel(travelId);
+        auditLogRepository.log(userId, "travels", travelId, "DELETE", "{}", http.getRemoteAddr());
+
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/generation/{jobId}")
     public ResponseEntity<Map<String, Object>> getGenerationStatus(@PathVariable String jobId) {
         return ResponseEntity.ok(recommendationClient.getStatus(jobId));

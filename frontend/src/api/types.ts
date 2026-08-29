@@ -37,6 +37,21 @@ export interface AuthResponse {
   expiresInSeconds: number
 }
 
+export interface Me {
+  login: string
+  email: string
+  firstName: string | null
+  lastName: string | null
+  createdAt: string | null
+  lastLogin: string | null
+}
+
+export interface UserSettings {
+  distanceUnit: string
+  emailNotifications: boolean
+  pushNotifications: boolean
+}
+
 // ---- group-service ----
 
 export interface CreateGroupRequest {

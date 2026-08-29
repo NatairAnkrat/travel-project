@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { ApiError } from '../lib/apiClient'
 import { useToast } from '../toast/ToastContext'
@@ -7,9 +7,7 @@ import { useToast } from '../toast/ToastContext'
 export function LoginPage() {
   const { login } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation()
   const { showToast } = useToast()
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname ?? '/groups'
 
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
@@ -20,7 +18,9 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       await login({ login: loginId, password })
-      navigate(from, { replace: true })
+      // Always land on the groups list after login, not back on whatever
+      // deep link (e.g. a specific group) bounced the user to /login.
+      navigate('/groups', { replace: true })
     } catch (err) {
       showToast(err instanceof ApiError && err.status === 401 ? 'Invalid login or password' : 'Login failed')
     } finally {

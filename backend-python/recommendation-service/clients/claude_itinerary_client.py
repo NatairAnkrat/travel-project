@@ -28,7 +28,9 @@ FINAL_TOOL_NAME = "propose_itineraries"
 PLACES_TOOL_NAME = "search_nearby_places"
 DIRECTIONS_TOOL_NAME = "get_directions"
 WEB_SEARCH_TOOL_NAME = "search_web"
-MAX_TOOL_ITERATIONS = 20  # hard cap on tool round trips per option, to bound cost/latency
+MAX_TOOL_ITERATIONS = 30  # hard cap on tool round trips per option, to bound cost/latency
+# (tiers run in parallel now, so each has its own full budget without the old
+# sequential known-places reuse — see recommendation_stage.run)
 
 # Grounding facts so Claude doesn't guess at transport costs from stale
 # training data - Berlin fares changed on 2026-01-01 (VBB fare increase,
@@ -258,16 +260,6 @@ TIERS = [
         ),
     ),
     BudgetTier(
-        name="Mid-range comfort",
-        instructions=(
-            "Aim for noticeably more comfort than the cheapest possible plan. Prefer a "
-            "real hotel over a hostel where one is available and fits the budget, add a "
-            "bit more restaurant variety and one or two paid activities/tours per group, "
-            "while staying clearly under each group's budget_max - leave meaningful "
-            "headroom (roughly 20-30% of budget unspent), don't spend right up to the limit."
-        ),
-    ),
-    BudgetTier(
         name="Premium (budget ceiling)",
         instructions=(
             "Spend close to, but never over, each group's budget_max. Choose the most "
@@ -423,7 +415,7 @@ class ClaudeItineraryClient:
                 system=[{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
                 tools=tools,
                 tool_choice={"type": "auto"},  # Claude decides: search more, get directions, or submit
-                output_config={"effort": "medium"},  # cap thinking depth; "low" saves more, verify quality first
+                output_config={"effort": "low"},  # lower thinking depth — fewer tokens/faster per round trip
                 messages=messages,
             ) as stream:
                 response = stream.get_final_message()
@@ -480,6 +472,20 @@ class ClaudeItineraryClient:
         last_content = messages[-1].get("content")
         if isinstance(last_content, list) and last_content and isinstance(last_content[-1], dict):
             last_content[-1]["cache_control"] = {"type": "ephemeral"}
+
+    def prefetch_city_places(self, latitude: float, longitude: float, queries: list[str]) -> list[dict]:
+        """Run a fixed set of place searches ONCE, up front, and hand the result
+        to every tier as known_places. This replaces each tier re-searching the
+        same city from scratch — far fewer tool round trips, which is the main
+        driver of token use (every round trip re-sends the whole growing history).
+        A per-query failure is skipped rather than aborting the seed."""
+        found: list[dict] = []
+        for query in queries:
+            try:
+                found.extend(self._places_client.search_nearby(query=query, latitude=latitude, longitude=longitude))
+            except GoogleMapsPlacesError as exc:
+                print(f"[info] place pre-fetch for '{query}' failed: {exc}")
+        return self._dedup_places(found)
 
     @staticmethod
     def _places_from_option(option: dict) -> list[dict]:

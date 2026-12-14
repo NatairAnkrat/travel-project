@@ -12,7 +12,7 @@ env/
 !.env.example
 
 # Java build output
-backend-java/target/
+backend-java/*/target/
 
 # OS / editor
 .DS_Store

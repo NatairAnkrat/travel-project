@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import combinations
 from math import atan2, cos, radians, sin, sqrt
@@ -78,63 +79,69 @@ def run(
 
     itinerary_client = client or ClaudeItineraryClient()
 
+    # Pre-fetch a shared seed of real places ONCE, so both tiers reuse it instead
+    # of each re-searching the city from scratch — the biggest lever on tool round
+    # trips (and therefore token use, since every round trip re-sends the whole
+    # growing history). Best-effort: if it fails, tiers just search as before.
+    center_lat, center_lon = _destination_center(filtered_hotel_offers)
+    try:
+        seed_places = itinerary_client.prefetch_city_places(
+            center_lat, center_lon, _seed_queries(cleaned_preferences, groups),
+        )
+    except Exception as exc:  # never let a seeding hiccup sink the whole run
+        print(f"[info] place pre-fetch skipped: {exc}")
+        seed_places = []
+
     options = []
     found_places_by_option: dict[int, list[dict]] = {}
-    # Real places found while generating earlier tiers, reused by later tiers so
-    # the same city isn't searched from scratch three times (see
-    # ClaudeItineraryClient.generate_option's known_places). Deduped by maps_url,
-    # falling back to name + rounded coords.
-    known_places: list[dict] = []
-    seen_place_keys: set = set()
     # For an edit: index the previous proposal's options by option_id so each
     # tier revises its own prior counterpart.
     prev_options_by_id = {
         o.get("option_id"): o for o in (previous_itinerary or {}).get("options", []) if isinstance(o, dict)
     }
     prev_options_list = [o for o in (previous_itinerary or {}).get("options", []) if isinstance(o, dict)]
-    for option_id, tier in enumerate(TIERS, start=1):
-        previous_option = prev_options_by_id.get(option_id) or (
+
+    def _previous_for(option_id: int):
+        return prev_options_by_id.get(option_id) or (
             prev_options_list[option_id - 1] if option_id - 1 < len(prev_options_list) else None
         )
+
+    def _generate_tier(option_id: int, tier):
         try:
             result = itinerary_client.generate_option(
-                request,
-                tier,
-                known_places=known_places,
-                previous_option=previous_option,
+                request, tier,
+                known_places=seed_places,
+                previous_option=_previous_for(option_id),
                 edit_instruction=edit_instruction,
             )
+            return option_id, tier, result, None
         except ItineraryGenerationError as exc:
-            # One tier failing shouldn't sink the whole trip plan - log
-            # and continue, so the person still gets whatever tiers did
-            # succeed instead of nothing at all.
+            return option_id, tier, None, exc
+
+    # The tiers are independent Claude conversations, so run them concurrently:
+    # wall-clock time becomes one tier instead of the sum of all three. This
+    # trades away the old sequential known-places reuse between tiers - each tier
+    # now does its own research within its full tool-iteration budget, which is
+    # also what keeps a larger trip from exhausting that budget partway through.
+    with ThreadPoolExecutor(max_workers=len(TIERS)) as executor:
+        outcomes = list(executor.map(lambda pair: _generate_tier(*pair), enumerate(TIERS, start=1)))
+
+    for option_id, tier, result, exc in sorted(outcomes, key=lambda o: o[0]):
+        if exc is not None:
+            # One tier failing shouldn't sink the whole trip plan - log and keep
+            # whatever tiers did succeed instead of nothing at all.
             print(f"[warning] Tier '{tier.name}' failed to generate: {exc}")
             continue
 
         option = result.option
-
-        # Force the id/summary to reflect the tier reliably, rather than
-        # trusting Claude to fill option_id consistently across separate
-        # calls that can't see each other's output.
+        # Force the id/summary to reflect the tier reliably, rather than trusting
+        # Claude to fill option_id consistently across separate calls.
         option.option_id = option_id
         if tier.name.lower() not in option.summary.lower():
             option.summary = f"[{tier.name}] {option.summary}"
 
         options.append(option)
         found_places_by_option[option_id] = result.found_places
-        # Feed this tier's real places forward so the next tier can reuse them
-        # instead of re-searching. result.found_places already includes the
-        # known_places we passed in (they're seeded), so dedup skips those and
-        # only genuinely new venues are added.
-        for place in result.found_places:
-            key = place.get("maps_url") or (
-                place.get("name"),
-                round(place.get("latitude") or 0.0, 5),
-                round(place.get("longitude") or 0.0, 5),
-            )
-            if key not in seen_place_keys:
-                seen_place_keys.add(key)
-                known_places.append(place)
 
     if not options:
         raise ItineraryGenerationError("All itinerary options failed to generate")
@@ -147,6 +154,7 @@ def run(
     resolved_search_client = search_client or SearchServiceClient()
     _fetch_baggage_info(proposal, flight_offers, resolved_search_client)
     _fetch_hotel_addresses(proposal, filtered_hotel_offers, groups, resolved_search_client)
+    _attach_photos(proposal, found_places_by_option, itinerary_client._places_client)
 
     _validate_budgets(proposal, groups)
     _validate_hotel_proximity(proposal)
@@ -156,6 +164,27 @@ def run(
     _validate_realistic_distances(proposal)
     _validate_shared_activities(proposal)
     return RunResult(proposal=proposal, found_places_by_option=found_places_by_option)
+
+
+def _destination_center(hotel_offers: list[dict]) -> tuple[float, float]:
+    """A single lat/lon to anchor the place pre-fetch. Uses the first hotel offer
+    with real coordinates; falls back to Berlin's centre (generation is
+    Berlin-only for now)."""
+    for offer in hotel_offers:
+        lat, lon = _safe_float(offer.get("latitude")), _safe_float(offer.get("longitude"))
+        if lat is not None and lon is not None:
+            return lat, lon
+    return 52.52, 13.405
+
+
+def _seed_queries(user_preferences: str, groups: list[GroupInput]) -> list[str]:
+    """A small, fixed set of broad searches covering a city trip, plus a dietary
+    query when the preferences mention one. Kept short on purpose — the seed only
+    needs to cover the bulk; a tier can still search for anything specific."""
+    base = ["top tourist attractions", "museums", "restaurants", "cafes and bakeries", "parks and gardens"]
+    text = " ".join([user_preferences or ""] + [g.preferences or "" for g in groups]).lower()
+    diets = [d for d in ("vegetarian", "vegan", "halal", "kosher", "gluten free") if d in text]
+    return base + [f"{d} restaurants" for d in diets]
 
 
 def _clean_group_preferences(group: GroupInput) -> GroupInput:
@@ -372,6 +401,85 @@ def _match_hotel_offer(selection: HotelSelection, hotel_offers: list[dict]) -> d
                 and abs(lon - selection.longitude) <= REAL_PLACE_MATCH_TOLERANCE_DEG):
             return offer
     return None
+
+
+def _attach_photos(proposal: ItineraryProposal, found_places_by_option: dict[int, list[dict]], places_client) -> None:
+    """Best-effort: record a durable Place Photo *reference* (not a resolved
+    URL) on each meal/activity item and each hotel, so the UI can show a
+    picture. Deliberately NOT resolved to an actual URL here — Google's Place
+    Photo media endpoint returns a short-lived URL (see
+    clients.places_client.fetch_photo_url), so resolving it at generation
+    time bakes in something that's expired by the time anyone actually looks
+    at the plan. It's resolved fresh at READ time instead — see
+    jobs.get_job_status. Meal/activity venues already carry photo refs in the
+    places found during generation; hotels get one extra Places lookup by
+    name/coords. Every failure is swallowed — a missing photo just falls back
+    to a placeholder in the UI and must never fail the plan."""
+    for option in proposal.options:
+        real_places = found_places_by_option.get(option.option_id, [])
+        for day in option.days:
+            for item in day.items:
+                if item.type.value not in ("meal", "activity"):
+                    continue
+                place = _find_place_for_item(item, real_places)
+                item.photo_ref = _first_photo_ref(place)
+        for hotel in option.hotel_selections:
+            place = None
+            try:
+                results = places_client.search_nearby(
+                    query=hotel.hotel_name, latitude=hotel.latitude, longitude=hotel.longitude,
+                )
+                place = results[0] if results else None
+            except Exception:
+                place = None
+            hotel.photo_ref = _first_photo_ref(place)
+
+
+def _find_place_for_item(item, places: list[dict]) -> dict | None:
+    """Match an itinerary item to one of the real places found during search.
+    Prefer coordinates when the model supplied them, but fall back to the venue
+    name — the model very often leaves latitude/longitude null even for real
+    venues, which previously meant no photo ever got attached."""
+    if item.latitude is not None and item.longitude is not None:
+        place = _find_place_by_coords(item.latitude, item.longitude, places)
+        if place:
+            return place
+    return _find_place_by_name(item.title, places)
+
+
+def _find_place_by_name(title: str | None, places: list[dict]) -> dict | None:
+    if not title:
+        return None
+    needle = title.strip().lower()
+    # The model tends to prefix a verb ("Lunch at X", "Visit Y: ..."); keep the
+    # venue part so it lines up with the place's displayName.
+    for sep in (" at ", ": ", " - "):
+        if sep in needle:
+            needle = needle.split(sep, 1)[1].strip()
+            break
+    for place in places:
+        name = (place.get("name") or "").strip().lower()
+        if name and (name in needle or needle in name):
+            return place
+    return None
+
+
+def _find_place_by_coords(latitude: float, longitude: float, places: list[dict]) -> dict | None:
+    for place in places:
+        plat, plon = place.get("latitude"), place.get("longitude")
+        if plat is None or plon is None:
+            continue
+        if (abs(plat - latitude) <= REAL_PLACE_MATCH_TOLERANCE_DEG
+                and abs(plon - longitude) <= REAL_PLACE_MATCH_TOLERANCE_DEG):
+            return place
+    return None
+
+
+def _first_photo_ref(place: dict | None) -> str | None:
+    if not place:
+        return None
+    names = place.get("photos") or []
+    return names[0] if names else None
 
 
 def _validate_budgets(proposal: ItineraryProposal, groups: list[GroupInput]) -> None:

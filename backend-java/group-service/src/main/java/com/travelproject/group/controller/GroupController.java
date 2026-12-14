@@ -26,6 +26,14 @@ public class GroupController {
         this.auditLogRepository = auditLogRepository;
     }
 
+    @GetMapping
+    public ResponseEntity<java.util.List<GroupSummaryView>> listGroups(@RequestParam("user_id") UUID userId) {
+        var groups = groupRepository.listGroupsForUser(userId).stream()
+                .map(g -> new GroupSummaryView(g.id(), g.name(), g.description(), g.status(), g.roleCode()))
+                .toList();
+        return ResponseEntity.ok(groups);
+    }
+
     @PostMapping
     public ResponseEntity<Map<String, UUID>> createGroup(@RequestBody CreateGroupRequest req, HttpServletRequest http) {
         UUID groupId = groupRepository.createGroup(req.name(), req.description());
@@ -55,16 +63,31 @@ public class GroupController {
     }
 
     @PostMapping("/invitations/{token}/accept")
-    public ResponseEntity<Void> acceptInvitation(@PathVariable UUID token, @RequestBody AcceptInviteRequest req,
-                                                  HttpServletRequest http) {
+    public ResponseEntity<?> acceptInvitation(@PathVariable UUID token, @RequestBody AcceptInviteRequest req,
+                                              HttpServletRequest http) {
         var invitation = invitationRepository.findByToken(token);
-        if (invitation.isEmpty() || !"pending".equals(invitation.get().status())) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        if (invitation.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "not_found"));
         }
         var inv = invitation.get();
+
+        // If the caller is already in the group, say so plainly regardless of the
+        // invite's own state — that's the outcome they actually cared about.
+        if (groupRepository.isMember(inv.groupId(), req.userId())) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "already_member"));
+        }
+
+        switch (inv.status()) {
+            case "accepted" -> { return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "already_used")); }
+            case "declined" -> { return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "declined")); }
+            case "expired" -> { return ResponseEntity.status(HttpStatus.GONE).body(Map.of("error", "expired")); }
+            case "pending" -> { /* fall through to accept below */ }
+            default -> { return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "not_acceptable")); }
+        }
+
         if (inv.expiresAt().isBefore(java.time.OffsetDateTime.now())) {
             invitationRepository.updateStatus(inv.id(), "expired");
-            return ResponseEntity.status(HttpStatus.GONE).build();
+            return ResponseEntity.status(HttpStatus.GONE).body(Map.of("error", "expired"));
         }
 
         UUID memberRoleId = groupRepository.findRoleIdByCode("member")

@@ -82,6 +82,16 @@ class ScheduleItem(BaseModel):
         description="For meal/activity items: copy the maps_url field from the matching search_nearby_places "
                      "result, unchanged. Null for other item types.",
     )
+    photo_ref: Optional[str] = Field(
+        default=None,
+        description="Filled in by the backend after generation with a durable Place Photo reference for "
+                     "meal/activity venues. Leave null - do not invent one.",
+    )
+    photo_url: Optional[str] = Field(
+        default=None,
+        description="Resolved from photo_ref at read time (see jobs.get_job_status), not at generation time - "
+                     "Google's photo URLs are short-lived. Always null on the model as generated; leave null.",
+    )
     applies_to_group_ids: list[int] = Field(
         default_factory=list,
         description="Which groups this item is for. Empty list means ALL groups do this together.",
@@ -145,6 +155,8 @@ class HotelSelection(BaseModel):
     longitude: float
     price_eur: float = Field(description="Total price for this group's stay")
     booking_url: str = Field(default="", description="Copy the booking_url field from the matching hotel_offers entry, unchanged")
+    photo_ref: Optional[str] = Field(default=None, description="Filled in by the backend after generation with a durable Place Photo reference. Leave null.")
+    photo_url: Optional[str] = Field(default=None, description="Resolved from photo_ref at read time, not generation time - Google's photo URLs are short-lived. Leave null.")
 
 
 class ItineraryOption(BaseModel):

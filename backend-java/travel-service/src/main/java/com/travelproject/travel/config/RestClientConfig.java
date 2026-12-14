@@ -12,7 +12,10 @@ public class RestClientConfig {
     public RestTemplate restTemplate(RestTemplateBuilder builder) {
         return builder
                 .setConnectTimeout(Duration.ofSeconds(5))
-                .setReadTimeout(Duration.ofSeconds(15))
+                // Flight/hotel searches proxy to search-service, which makes several
+                // slow external SerpApi calls (dates × groups) — 15s was too short and
+                // surfaced as a 500 (Read timed out). Allow up to 2 minutes.
+                .setReadTimeout(Duration.ofSeconds(120))
                 .build();
     }
 }

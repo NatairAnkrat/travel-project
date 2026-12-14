@@ -46,6 +46,39 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("user_id", userId));
     }
 
+    @GetMapping("/me")
+    public ResponseEntity<MeResponse> me(@RequestParam("user_id") UUID userId) {
+        return userRepository.findProfile(userId)
+                .map(p -> ResponseEntity.ok(new MeResponse(
+                        p.login(), p.email(), p.firstName(), p.lastName(),
+                        p.createdAt() != null ? p.createdAt().toString() : null,
+                        p.lastLogin() != null ? p.lastLogin().toString() : null)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    @GetMapping("/settings")
+    public ResponseEntity<SettingsResponse> getSettings(@RequestParam("user_id") UUID userId) {
+        return userRepository.findSettings(userId)
+                .map(s -> ResponseEntity.ok(new SettingsResponse(
+                        s.distanceUnit(), s.emailNotifications(), s.pushNotifications())))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).build());
+    }
+
+    @PatchMapping("/settings")
+    public ResponseEntity<?> updateSettings(@RequestBody UpdateSettingsRequest req) {
+        if (req.userId() == null || req.distanceUnit() == null
+                || req.emailNotifications() == null || req.pushNotifications() == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "all fields are required"));
+        }
+        boolean ok = userRepository.updateSettings(
+                req.userId(), req.distanceUnit(), req.emailNotifications(), req.pushNotifications());
+        if (!ok) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "no settings for user"));
+        }
+        return ResponseEntity.ok(new SettingsResponse(
+                req.distanceUnit(), req.emailNotifications(), req.pushNotifications()));
+    }
+
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@RequestBody LoginRequest req, HttpServletRequest http) {
         Optional<Object[]> found = userRepository.findForLogin(req.login());

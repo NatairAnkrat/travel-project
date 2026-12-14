@@ -49,6 +49,29 @@ public class GroupRepository {
         return count != null && count > 0;
     }
 	
+    public record GroupSummaryRow(UUID id, String name, String description, String status, String roleCode) {}
+
+    public java.util.List<GroupSummaryRow> listGroupsForUser(UUID userId) {
+        return jdbc.query(
+                """
+                SELECT g.id, g.name, g.description, g.status, gr.code AS role_code
+                FROM travel_groups g
+                JOIN group_members gm ON gm.group_id = g.id
+                JOIN group_roles gr ON gr.id = gm.role_id
+                WHERE gm.user_id = ? AND gm.status = 'active'
+                ORDER BY g.created_at DESC
+                """,
+                (rs, i) -> new GroupSummaryRow(
+                        UUID.fromString(rs.getString("id")),
+                        rs.getString("name"),
+                        rs.getString("description"),
+                        rs.getString("status"),
+                        rs.getString("role_code")
+                ),
+                userId
+        );
+    }
+
     public record MemberRow(UUID userId, String login, String roleCode, String status) {}
 
     public java.util.List<MemberRow> listMembers(UUID groupId) {

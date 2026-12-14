@@ -25,6 +25,7 @@ from pydantic import BaseModel
 import db
 import jobs
 import places_repository
+import votes
 
 # Loads variables from a local .env file if one exists (for running the
 # service on your laptop) - a no-op in production, where OpenShift injects
@@ -92,6 +93,26 @@ def get_recommendation(job_id: str):
     if status is None:
         raise HTTPException(status_code=404, detail="job not found")
     return status
+
+
+class VoteRequest(BaseModel):
+    user_id: str
+    vote: int
+    comment: str | None = None
+
+
+@app.post("/api/v1/itineraries/{itinerary_id}/votes")
+def cast_vote(itinerary_id: str, request: VoteRequest):
+    try:
+        votes.cast_vote(itinerary_id, request.user_id, request.vote, request.comment)
+    except votes.VoteError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"status": "ok"}
+
+
+@app.get("/api/v1/itineraries/{itinerary_id}/votes")
+def list_votes(itinerary_id: str):
+    return [{"user_id": v.user_id, "vote": v.vote, "comment": v.comment} for v in votes.list_votes(itinerary_id)]
 
 
 def _run_job(

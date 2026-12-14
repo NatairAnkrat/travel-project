@@ -47,17 +47,73 @@ public class UserRepository {
         return userId;
     }
 
-    /** Возвращает [id, password_hash] или пусто, если логина нет. */
-    public Optional<Object[]> findForLogin(String login) {
+    /** Возвращает [id, password_hash] или пусто, если пользователя нет.
+     *  Идентификатор с формы «Login or email» матчится и по login, и по email —
+     *  так вход работает обоими способами, как обещает подпись поля. */
+    public Optional<Object[]> findForLogin(String loginOrEmail) {
         var rows = jdbc.query(
-                "SELECT id, password_hash FROM users WHERE login = ? AND is_active = true",
+                "SELECT id, password_hash FROM users WHERE (login = ? OR email = ?) AND is_active = true",
                 (rs, i) -> new Object[]{UUID.fromString(rs.getString("id")), rs.getString("password_hash")},
-                login
+                loginOrEmail, loginOrEmail
         );
         return rows.stream().findFirst();
     }
 
     public void updateLastLogin(UUID userId) {
         jdbc.update("UPDATE users SET last_login = ? WHERE id = ?", OffsetDateTime.now(), userId);
+    }
+
+    public record SettingsRow(String distanceUnit, boolean emailNotifications, boolean pushNotifications) {}
+
+    public Optional<SettingsRow> findSettings(UUID userId) {
+        var rows = jdbc.query(
+                "SELECT distance_unit, email_notifications, push_notifications FROM user_settings WHERE user_id = ?",
+                (rs, i) -> new SettingsRow(
+                        rs.getString("distance_unit"),
+                        rs.getBoolean("email_notifications"),
+                        rs.getBoolean("push_notifications")
+                ),
+                userId
+        );
+        return rows.stream().findFirst();
+    }
+
+    /** Updates the editable preference fields. Returns false if the user has no
+     *  settings row (shouldn't happen — one is created at registration). */
+    public boolean updateSettings(UUID userId, String distanceUnit, boolean emailNotifications, boolean pushNotifications) {
+        int updated = jdbc.update(
+                """
+                UPDATE user_settings
+                SET distance_unit = ?, email_notifications = ?, push_notifications = ?, updated_at = ?
+                WHERE user_id = ?
+                """,
+                distanceUnit, emailNotifications, pushNotifications, OffsetDateTime.now(), userId
+        );
+        return updated > 0;
+    }
+
+    public record ProfileRow(String login, String email, String firstName, String lastName,
+                             OffsetDateTime createdAt, OffsetDateTime lastLogin) {}
+
+    /** The caller's own account details for the profile page. */
+    public Optional<ProfileRow> findProfile(UUID userId) {
+        var rows = jdbc.query(
+                """
+                SELECT u.login, u.email, p.first_name, p.last_name, u.created_at, u.last_login
+                FROM users u
+                LEFT JOIN user_profile p ON p.user_id = u.id
+                WHERE u.id = ?
+                """,
+                (rs, i) -> new ProfileRow(
+                        rs.getString("login"),
+                        rs.getString("email"),
+                        rs.getString("first_name"),
+                        rs.getString("last_name"),
+                        rs.getObject("created_at", OffsetDateTime.class),
+                        rs.getObject("last_login", OffsetDateTime.class)
+                ),
+                userId
+        );
+        return rows.stream().findFirst();
     }
 }
